@@ -19,3 +19,4 @@ Pillow==12.3.0
 androguard==4.1.4
 lxml==5.3.0
 pytest==9.2.0
+gunicorn==23.0.0
