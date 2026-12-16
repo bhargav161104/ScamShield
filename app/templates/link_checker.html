@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block title %}Link Checker | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 01</p>
+    <h1>Link Checker</h1>
+    <p class="page-text">Paste a suspicious link to check for phishing signs. ScamShield analyses the URL text only - it never opens or visits the link.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container checker-layout">
+    <div class="checker-main">
+      <form class="panel form-panel" method="post" action="{{ url_for('main.link_checker') }}" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field-label" for="url-input">Suspicious URL</label>
+        <div class="input-row">
+          <input class="text-input" type="text" id="url-input" name="url" value="{{ url_value }}" placeholder="e.g. http://sbi-kyc-update.online/login" maxlength="2048" required autocomplete="off" spellcheck="false" inputmode="url">
+          <button class="btn btn-primary" type="submit" data-loading-text="Analysing...">Check Link</button>
+        </div>
+        <p class="field-hint">Only http:// and https:// links are accepted. The URL is not opened, stored or shared.</p>
+      </form>
+
+      {% if errors %}
+      <div class="alert alert-error" role="alert">
+        <p class="alert-title">Please fix the following:</p>
+        <ul>
+          {% for error in errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if result %}
+      {% include "_result.html" %}
+
+      <section class="panel details-panel">
+        <h3>Technical details</h3>
+        <dl class="details-grid">
+          <div class="detail-item">
+            <dt>Host</dt>
+            <dd>{{ result.details.host }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Registrable domain</dt>
+            <dd>{{ result.details.registrable_domain }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Uses HTTPS</dt>
+            <dd>{{ "Yes" if result.details.https else "No" }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Rule-based score</dt>
+            <dd>{{ result.details.rule_score }} / 100</dd>
+          </div>
+          <div class="detail-item">
+            <dt>ML model estimate</dt>
+            <dd>{% if result.details.ml_probability_percent is not none %}{{ result.details.ml_probability_percent }}%{% else %}Not available (model not loaded){% endif %}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Suspicious keywords found</dt>
+            <dd>
+              {% if result.details.matched_keywords %}
+              <ul class="tag-list">
+                {% for keyword in result.details.matched_keywords %}
+                <li class="tag">{{ keyword }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None</span>
+              {% endif %}
+            </dd>
+          </div>
+        </dl>
+        {% if result.details.ml_note %}
+        <p class="field-hint">{{ result.details.ml_note }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="checker-aside">
+      <div class="panel info-panel">
+        <h3>What we look for</h3>
+        <ul class="check-list">
+          <li>Bank or brand names inside unofficial domains (e.g. sbi-kyc-update.online)</li>
+          <li>IP-address hosts, shortened links and unusual ports</li>
+          <li>Suspicious endings like .xyz, .top, .click and punycode domains</li>
+          <li>Many hyphens, digits or subdomains, and long URLs</li>
+          <li>Missing HTTPS (note: HTTPS alone does not make a site safe)</li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>Stay safe</h3>
+        <p class="muted">Type your bank's website address yourself or use its official app. Never log in through a link received in SMS, WhatsApp or email.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

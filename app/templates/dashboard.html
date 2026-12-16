@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}Live Cybersecurity Dashboard | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 07</p>
+    <h1>Live Cybersecurity Dashboard</h1>
+    <p class="page-text">Real statistics from checks performed on this ScamShield installation. Only the check type, risk level, score and time are counted - never your messages, links or files. Refreshes automatically every 5 seconds.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container dashboard" data-dashboard data-endpoint="{{ url_for('main.dashboard_stats_api') }}" data-stats="{{ stats|tojson|forceescape }}">
+    <div class="dashboard-toolbar">
+      <p class="dashboard-status"><span class="status-dot" data-dashboard-status-dot aria-hidden="true"></span><span data-dashboard-status>Live - waiting for updates</span></p>
+      <p class="dashboard-updated">Last updated: <span data-dashboard-updated>{{ stats.generated_at }}</span></p>
+    </div>
+
+    <div class="stat-grid">
+      <article class="stat-card stat-total">
+        <p class="stat-label">Total checks</p>
+        <p class="stat-value" data-stat="total_checks">{{ stats.total_checks }}</p>
+        <p class="stat-note">All completed checks</p>
+      </article>
+      <article class="stat-card stat-safe">
+        <p class="stat-label">Safe</p>
+        <p class="stat-value" data-stat="safe">{{ stats.safe }}</p>
+        <p class="stat-note">Score 0 - 29</p>
+      </article>
+      <article class="stat-card stat-suspicious">
+        <p class="stat-label">Suspicious</p>
+        <p class="stat-value" data-stat="suspicious">{{ stats.suspicious }}</p>
+        <p class="stat-note">Score 30 - 69</p>
+      </article>
+      <article class="stat-card stat-dangerous">
+        <p class="stat-label">Dangerous</p>
+        <p class="stat-value" data-stat="dangerous">{{ stats.dangerous }}</p>
+        <p class="stat-note">Score 70 - 100</p>
+      </article>
+    </div>
+
+    <div class="chart-grid">
+      <article class="panel chart-card">
+        <h3>Results by risk level</h3>
+        <div class="chart-box">
+          <canvas id="risk-chart" aria-label="Doughnut chart of results by risk level" role="img"></canvas>
+        </div>
+      </article>
+      <article class="panel chart-card">
+        <h3>Checks by module</h3>
+        <div class="chart-box">
+          <canvas id="type-chart" aria-label="Bar chart of checks by module" role="img"></canvas>
+        </div>
+      </article>
+      <article class="panel chart-card chart-card-wide">
+        <h3>Daily check activity (last 7 days, UTC)</h3>
+        <div class="chart-box">
+          <canvas id="activity-chart" aria-label="Bar chart of daily check activity over the last 7 days" role="img"></canvas>
+        </div>
+      </article>
+    </div>
+
+    <section class="panel table-panel">
+      <h3>Latest checks</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Check #</th>
+              <th scope="col">Module</th>
+              <th scope="col">Result</th>
+              <th scope="col">Score</th>
+              <th scope="col">Time (UTC)</th>
+            </tr>
+          </thead>
+          <tbody data-latest-checks>
+            {% if stats.latest_checks %}
+              {% for item in stats.latest_checks %}
+              <tr>
+                <td>#{{ item.check_id }}</td>
+                <td>{{ item.check_type_label }}</td>
+                <td><span class="risk-badge risk-badge-{{ item.risk_level|lower }}">{{ item.risk_level }}</span></td>
+                <td>{{ item.risk_score }}/100</td>
+                <td>{{ item.timestamp }}</td>
+              </tr>
+              {% endfor %}
+            {% else %}
+              <tr>
+                <td colspan="5" class="muted">No checks recorded yet. Run any check and it will appear here instantly.</td>
+              </tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="dashboard-note">These numbers come directly from the local SQLite database and reset only if the database file is removed. This is a local, single-machine dashboard - not live data from other users or the internet.</p>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+{% endblock %}

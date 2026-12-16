@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.tmp/
+
+# Virtual environment
+.venv/
+
+# Secrets - never commit
+.env
+
+# Runtime data (database, uploaded temp files, trained models)
+database/*.db
+database/*.sqlite3
+uploads/*
+!uploads/.gitkeep
+models/*.joblib
+
+# Large real datasets (Kaggle). Demo datasets ARE tracked.
+datasets/phishing_site_urls.csv
+datasets/Phishing.csv
+datasets/dataset_phishing.csv
+datasets/malicious_phish.csv
+datasets/phishing.csv
+
+# OS / editor files
+Thumbs.db
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.qoder/

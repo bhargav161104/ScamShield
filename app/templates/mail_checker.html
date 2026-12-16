@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}Mail Checker | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 03</p>
+    <h1>Mail Checker</h1>
+    <p class="page-text">Paste a suspicious email (headers and body) to check for phishing, spoofing and scam patterns. The email is analysed in memory only, links are never opened, attachments are never downloaded, and nothing is stored or logged.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container checker-layout">
+    <div class="checker-main">
+      <form class="panel form-panel" method="post" action="{{ url_for('main.mail_checker') }}" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="field-group">
+          <label class="field-label" for="sender-email">Sender email address <span class="muted">(optional)</span></label>
+          <input class="text-input" type="email" id="sender-email" name="sender_email" maxlength="254" value="{{ sender_email_value }}" placeholder="e.g. alerts@sbi-kyc-update.online" autocomplete="off">
+          <p class="field-hint">Leave blank if the pasted email already includes the "From:" line.</p>
+        </div>
+
+        <div class="label-row">
+          <label class="field-label" for="email-input">Email content (headers and body)</label>
+          <span class="char-counter" data-char-counter="email-input">0 / 10000</span>
+        </div>
+        <textarea class="text-input text-area" id="email-input" name="email_text" rows="10" maxlength="10000" minlength="10" required placeholder="Paste the email here. Include From, Reply-To and Subject lines if you have them, for example:
+
+From: &quot;SBI Customer Care&quot; &lt;alerts@sbi-kyc-update.online&gt;
+Reply-To: recovery.team@gmail.com
+Subject: Urgent: Your account will be blocked today
+
+Dear Customer, ...">{{ email_value }}</textarea>
+        <p class="field-hint">For your privacy, the text is cleared from the form after it is checked. Only the risk level and score are counted in dashboard statistics.</p>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-loading-text="Analysing...">Check Email</button>
+        </div>
+      </form>
+
+      {% if errors %}
+      <div class="alert alert-error" role="alert">
+        <p class="alert-title">Please fix the following:</p>
+        <ul>
+          {% for error in errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if result %}
+      {% include "_result.html" %}
+
+      <section class="panel details-panel">
+        <h3>Email details</h3>
+        <dl class="details-grid">
+          <div class="detail-item">
+            <dt>Sender email</dt>
+            <dd>{{ result.details.from_email }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Sender display name</dt>
+            <dd>{{ result.details.from_display_name }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Sender domain</dt>
+            <dd>{{ result.details.from_domain }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Reply-To address</dt>
+            <dd>{{ result.details.reply_to }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Header lines found</dt>
+            <dd>{{ result.details.headers_found }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Rule-based score</dt>
+            <dd>{{ result.details.rule_score }} / 100</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Scam categories matched</dt>
+            <dd>
+              {% if result.details.matched_categories %}
+              <ul class="tag-list">
+                {% for category in result.details.matched_categories %}
+                <li class="tag">{{ category }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None</span>
+              {% endif %}
+            </dd>
+          </div>
+          <div class="detail-item">
+            <dt>Email-specific findings</dt>
+            <dd>
+              {% if result.details.findings %}
+              <ul class="tag-list">
+                {% for finding in result.details.findings %}
+                <li class="tag">{{ finding.replace('_', ' ') }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None</span>
+              {% endif %}
+            </dd>
+          </div>
+          <div class="detail-item">
+            <dt>Suspicious embedded links</dt>
+            <dd>
+              {% if result.details.suspicious_link_hosts %}
+              <ul class="tag-list">
+                {% for host in result.details.suspicious_link_hosts %}
+                <li class="tag">{{ host }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None detected</span>
+              {% endif %}
+            </dd>
+          </div>
+          <div class="detail-item">
+            <dt>Risky attachment mentions</dt>
+            <dd>
+              {% if result.details.attachment_mentions %}
+              <ul class="tag-list">
+                {% for ext in result.details.attachment_mentions %}
+                <li class="tag">{{ ext }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None detected</span>
+              {% endif %}
+            </dd>
+          </div>
+        </dl>
+        {% if result.details.note %}
+        <p class="field-hint">{{ result.details.note }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="checker-aside">
+      <div class="panel info-panel">
+        <h3>What the Mail Checker looks at</h3>
+        <ul class="check-list">
+          <li>Sender domain vs brand names (fake bank / UPI / government domains)</li>
+          <li>Display-name spoofing, like "SBI Customer Care" from a random domain</li>
+          <li>Reply-To address pointing to a different domain</li>
+          <li>Suspicious domain endings and look-alike punycode domains</li>
+          <li>Fake KYC, digital arrest, OTP, lottery, task and payment scam wording</li>
+          <li>Requests for passwords, PIN, CVV or card details</li>
+          <li>Dangerous attachments (.exe, .apk, .zip, macros) and embedded links</li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>Remember</h3>
+        <p class="muted">Banks, government offices and companies never ask for your password, PIN, CVV or OTP by email. Check the full address after the @ symbol - the display name can be anything.</p>
+      </div>
+      <div class="panel info-panel">
+        <h3>Privacy</h3>
+        <p class="muted">Your email text is never stored, logged or sent anywhere. Links inside it are checked as text only and are never opened.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

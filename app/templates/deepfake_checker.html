@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Deepfake Checker | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 06</p>
+    <h1>Deepfake Checker</h1>
+    <p class="page-text">Upload a JPG, JPEG, PNG photo or an MP4 video for preliminary forensic screening. This is a screening tool, not proof - always verify important matters through a trusted channel.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container checker-layout">
+    <div class="checker-main">
+      <form class="panel form-panel" method="post" action="{{ url_for('main.deepfake_checker') }}" enctype="multipart/form-data" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field-label" for="media-input">Image or video file</label>
+        <input class="file-input" type="file" id="media-input" name="media_file" accept=".jpg,.jpeg,.png,.mp4,image/jpeg,image/png,video/mp4" required>
+        <p class="field-hint">Allowed formats: JPG, JPEG, PNG (maximum {{ max_image_mb }} MB) and MP4 (maximum {{ max_video_mb }} MB). The file is analysed locally and deleted immediately after the check - it is never stored or shared.</p>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-loading-text="Screening...">Screen Media</button>
+        </div>
+      </form>
+
+      {% if errors %}
+      <div class="alert alert-error" role="alert">
+        <p class="alert-title">Please fix the following:</p>
+        <ul>
+          {% for error in errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if result %}
+      {% include "_result.html" %}
+
+      <section class="panel details-panel">
+        <h3>Screening details{% if uploaded_name %} &middot; {{ uploaded_name }}{% endif %}</h3>
+        <dl class="details-grid">
+          <div class="detail-item">
+            <dt>File type</dt>
+            <dd>{{ result.details.file_type }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Dimensions</dt>
+            <dd>{{ result.details.dimensions }}</dd>
+          </div>
+          {% if result.details.fps is defined %}
+          <div class="detail-item">
+            <dt>Frame rate</dt>
+            <dd>{{ result.details.fps }} fps</dd>
+          </div>
+          {% endif %}
+          {% if result.details.duration_seconds is defined %}
+          <div class="detail-item">
+            <dt>Duration</dt>
+            <dd>{{ result.details.duration_seconds }} seconds</dd>
+          </div>
+          {% endif %}
+          {% if result.details.frames_sampled is defined %}
+          <div class="detail-item">
+            <dt>Frames analysed</dt>
+            <dd>{{ result.details.frames_sampled }}</dd>
+          </div>
+          {% endif %}
+          <div class="detail-item">
+            <dt>File size</dt>
+            <dd>{{ (result.details.file_size_bytes / 1024)|round(1) }} KB</dd>
+          </div>
+        </dl>
+
+        <h4 class="details-subtitle">Checks performed</h4>
+        <ul class="reason-list">
+          {% for check in result.details.checks_performed %}
+          <li>{{ check }}</li>
+          {% endfor %}
+        </ul>
+
+        {% if result.details.notes %}
+        <h4 class="details-subtitle">Analysis notes</h4>
+        <ul class="reason-list">
+          {% for note in result.details.notes %}
+          <li>{{ note }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if result.details.findings %}
+        <h4 class="details-subtitle">Findings</h4>
+        <ul class="tag-list">
+          {% for finding in result.details.findings %}
+          <li class="tag">{{ finding.replace('_', ' ') }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="checker-aside">
+      <div class="panel info-panel">
+        <h3>What the scan checks</h3>
+        <ul class="check-list">
+          <li>File metadata for editing software or AI tool markers</li>
+          <li>Regional compression (re-encoding) inconsistencies</li>
+          <li>Regional noise differences across the image</li>
+          <li>Face-region vs background consistency (when a face is found)</li>
+          <li>For videos: up to 16 sampled frames checked for noise variation, abrupt jumps and face-region mismatches</li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>Honest limitations</h3>
+        <p class="muted">This is a preliminary screening, not a forensic certificate. Compression or editing apps can create false alarms, and a carefully made deepfake may score SAFE. Never make payments or legal decisions based only on this score.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

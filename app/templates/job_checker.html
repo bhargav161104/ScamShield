@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+
+{% block title %}Job Offer Checker | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 05</p>
+    <h1>Job Offer Checker</h1>
+    <p class="page-text">Paste a job offer or recruiter message to check for common fake job offer warning signs: advance fees, no interview, unrealistic pay and document requests.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container checker-layout">
+    <div class="checker-main">
+      <form class="panel form-panel" method="post" action="{{ url_for('main.job_checker') }}" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="label-row">
+          <label class="field-label" for="job-description-input">Job description / recruiter message</label>
+          <span class="char-counter" data-char-counter="job-description-input">0 / 5000</span>
+        </div>
+        <textarea class="text-input text-area" id="job-description-input" name="job_description" rows="6" maxlength="5000" minlength="10" required placeholder="Paste the full job offer or recruiter message here...">{{ form_values.job_description }}</textarea>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label class="field-label" for="company-input">Company name (optional)</label>
+            <input class="text-input" type="text" id="company-input" name="company_name" value="{{ form_values.company_name }}" maxlength="150" autocomplete="off">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="email-input">Recruiter email (optional)</label>
+            <input class="text-input" type="email" id="email-input" name="recruiter_email" value="{{ form_values.recruiter_email }}" maxlength="254" autocomplete="off" placeholder="hr@company.com">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="salary-input">Salary offered (optional)</label>
+            <input class="text-input" type="text" id="salary-input" name="salary_offered" value="{{ form_values.salary_offered }}" maxlength="100" autocomplete="off" placeholder="e.g. Rs 8,00,000 per annum">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="interview-input">Was an interview conducted?</label>
+            <select class="text-input" id="interview-input" name="interview_conducted">
+              <option value="not_sure"{% if form_values.interview_conducted == 'not_sure' %} selected{% endif %}>Not sure</option>
+              <option value="yes"{% if form_values.interview_conducted == 'yes' %} selected{% endif %}>Yes</option>
+              <option value="no"{% if form_values.interview_conducted == 'no' %} selected{% endif %}>No</option>
+            </select>
+          </div>
+        </div>
+
+        <fieldset class="checkbox-group">
+          <legend class="field-label">Did the recruiter ask for any of these?</legend>
+          <label class="checkbox-item">
+            <input type="checkbox" name="payment_requested"{% if form_values.payment_requested %} checked{% endif %}>
+            <span>Money (registration fee, training fee, security deposit, etc.)</span>
+          </label>
+          <label class="checkbox-item">
+            <input type="checkbox" name="documents_requested"{% if form_values.documents_requested %} checked{% endif %}>
+            <span>Sensitive documents (Aadhaar, PAN, bank details, OTP) before joining</span>
+          </label>
+        </fieldset>
+
+        <p class="field-hint">Your text is analysed in memory only. Only the risk level and score are counted in dashboard statistics.</p>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-loading-text="Analysing...">Check Job Offer</button>
+        </div>
+      </form>
+
+      {% if errors %}
+      <div class="alert alert-error" role="alert">
+        <p class="alert-title">Please fix the following:</p>
+        <ul>
+          {% for error in errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if result %}
+      {% include "_result.html" %}
+
+      <section class="panel details-panel">
+        <h3>Check details</h3>
+        <dl class="details-grid">
+          <div class="detail-item">
+            <dt>Company name</dt>
+            <dd>{{ result.details.company_name }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Recruiter email domain</dt>
+            <dd>{{ result.details.recruiter_email_domain }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Warning signs matched</dt>
+            <dd>
+              {% if result.details.findings %}
+              <ul class="tag-list">
+                {% for finding in result.details.findings %}
+                <li class="tag">{{ finding.replace('_', ' ') }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None</span>
+              {% endif %}
+            </dd>
+          </div>
+        </dl>
+        <p class="field-hint">{{ result.details.note }}</p>
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="checker-aside">
+      <div class="panel info-panel">
+        <h3>Fake job offer warning signs</h3>
+        <ul class="check-list">
+          <li>Asks for registration, training or security fees</li>
+          <li>Offer letter without any real interview</li>
+          <li>Salary that is far above normal for the role</li>
+          <li>Asks for Aadhaar, PAN, bank details or OTP early</li>
+          <li>Uses a personal email address instead of an official company domain</li>
+          <li>Claims to be a government job or uses a similar-sounding portal name</li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>Note</h3>
+        <p class="muted">A free email address (like Gmail) is not automatically fraudulent - small businesses use them too - so it only adds a small weight. Always verify the company independently.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

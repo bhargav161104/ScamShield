@@ -1,0 +1,14 @@
+{
+  "model": "Pipeline(TfidfVectorizer, LogisticRegression)",
+  "dataset": "demo_messages.csv (small hand-written examples)",
+  "valid_rows": 104,
+  "training_rows": 78,
+  "test_rows": 26,
+  "test_split_metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0
+  },
+  "note": "Metrics are measured on a held-out test split of the small demonstration dataset. They are not real-world accuracy claims."
+}

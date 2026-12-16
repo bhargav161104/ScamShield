@@ -1,0 +1,37 @@
+{
+  "model": "RandomForestClassifier",
+  "feature_names": [
+    "url_length",
+    "domain_length",
+    "num_dots",
+    "num_hyphens",
+    "num_digits",
+    "num_subdomains",
+    "path_length",
+    "num_query_params",
+    "has_ip",
+    "uses_https",
+    "has_at_symbol",
+    "has_nonstandard_port",
+    "double_slash_in_path",
+    "suspicious_keyword_count",
+    "suspicious_tld",
+    "is_shortened",
+    "brand_in_non_official_domain",
+    "hyphen_in_domain",
+    "digits_in_domain",
+    "punycode_domain"
+  ],
+  "dataset": "demo dataset (small hand-written examples)",
+  "dataset_key": "demo",
+  "valid_rows": 217,
+  "training_rows": 173,
+  "test_rows": 44,
+  "test_split_metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0
+  },
+  "note": "Metrics are measured on a held-out test split of the dataset used. They are not real-world accuracy claims."
+}

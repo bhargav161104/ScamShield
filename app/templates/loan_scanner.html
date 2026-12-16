@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+
+{% block title %}Loan App Scanner | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 04</p>
+    <h1>Loan App Scanner</h1>
+    <p class="page-text">Check whether an Android loan app asks for dangerous permissions. Upload an APK for static analysis or paste a permission list manually.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container checker-layout">
+    <div class="checker-main">
+      <div class="mode-grid">
+        <form class="panel form-panel" method="post" action="{{ url_for('main.loan_scanner') }}" enctype="multipart/form-data" data-loading-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <h2 class="panel-title">Option A: Upload an APK file</h2>
+          <label class="field-label" for="apk-input">Android APK file (maximum {{ max_apk_mb }} MB)</label>
+          <input class="file-input" type="file" id="apk-input" name="apk_file" accept=".apk,application/vnd.android.package-archive">
+          <p class="field-hint">The APK is read statically with Androguard (manifest and permissions only). It is never installed or executed, and it is deleted immediately after the scan.</p>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" data-loading-text="Scanning...">Scan APK</button>
+          </div>
+        </form>
+
+        <form class="panel form-panel" method="post" action="{{ url_for('main.loan_scanner') }}" data-loading-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="label-row">
+            <label class="field-label" for="permissions-input">Option B: Paste permissions manually</label>
+            <span class="char-counter" data-char-counter="permissions-input">0 / 6000</span>
+          </div>
+          <textarea class="text-input text-area" id="permissions-input" name="permissions" rows="5" maxlength="6000" placeholder="android.permission.READ_SMS, android.permission.READ_CONTACTS, android.permission.READ_CALL_LOG, android.permission.INTERNET">{{ permissions_value }}</textarea>
+          <p class="field-hint">Separate permissions with commas, spaces or new lines. Short names like READ_SMS are also accepted.</p>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" data-loading-text="Analysing...">Check Permissions</button>
+          </div>
+        </form>
+      </div>
+
+      {% if errors %}
+      <div class="alert alert-error" role="alert">
+        <p class="alert-title">Please fix the following:</p>
+        <ul>
+          {% for error in errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if result %}
+      {% include "_result.html" %}
+
+      <section class="panel details-panel">
+        <h3>Scan details</h3>
+        <dl class="details-grid">
+          <div class="detail-item">
+            <dt>Source</dt>
+            <dd>{{ result.details.source }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Permissions evaluated</dt>
+            <dd>{{ result.details.permissions_checked }}</dd>
+          </div>
+          {% if result.details.app_info %}
+          <div class="detail-item">
+            <dt>App name</dt>
+            <dd>{{ result.details.app_info.get('app_name', 'Unknown') }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Package</dt>
+            <dd>{{ result.details.app_info.get('package', 'Unknown') }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Minimum Android SDK</dt>
+            <dd>{{ result.details.app_info.get('min_sdk', 'Unknown') }}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Target Android SDK</dt>
+            <dd>{{ result.details.app_info.get('target_sdk', 'Unknown') }}</dd>
+          </div>
+          {% endif %}
+        </dl>
+
+        {% if result.details.risky_permissions %}
+        <h4 class="details-subtitle">Risky permissions found</h4>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Permission</th>
+                <th scope="col">Points</th>
+                <th scope="col">Why it is risky</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in result.details.risky_permissions %}
+              <tr>
+                <td><code>{{ item.permission }}</code></td>
+                <td>+{{ item.points }}</td>
+                <td>{{ item.description }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+
+        {% if result.details.risky_combinations %}
+        <h4 class="details-subtitle">Dangerous permission combinations</h4>
+        <ul class="tag-list">
+          {% for combo in result.details.risky_combinations %}
+          <li class="tag">{{ combo }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+
+        <p class="field-hint">{{ result.details.permission_note }}</p>
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="checker-aside">
+      <div class="panel info-panel">
+        <h3>Why permissions matter</h3>
+        <p class="muted">Predatory loan apps often demand access to your contacts, SMS and call logs. They then use this data to harass you and your contacts if you miss a repayment.</p>
+        <ul class="check-list">
+          <li>Contacts + SMS + Call logs together is a major red flag for a loan app</li>
+          <li>Apps that can draw over other apps or install other apps are high risk</li>
+          <li>A normal finance app does not need your SMS inbox or contact list</li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>How to get the APK (for testing)</h3>
+        <p class="muted">This scanner is for checking APK files you already received or downloaded. Never install an APK sent through WhatsApp, Telegram or unknown links.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

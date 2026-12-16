@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}About | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">About the project</p>
+    <h1>About ScamShield</h1>
+    <p class="page-text">ScamShield is an AI-based cybercrime detection and awareness web application built for India, created by Bhargav. It helps people pause and check suspicious links, messages, emails, loan apps, job offers and media before they lose money or data.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container prose-layout">
+    <div class="prose">
+      <h2>Why this project exists</h2>
+      <p>Online fraud in India has grown rapidly: fake KYC links, "digital arrest" calls, predatory loan apps, fake job offers and morphed photos or videos are used to scare and cheat people. Many victims do not know the warning signs, and awareness material is often scattered or too technical.</p>
+      <p>ScamShield brings six practical checkers and one live dashboard into a single simple website. Every result explains <em>why</em> it got its score, so the tool also teaches users to recognise scams on their own.</p>
+
+      <h2>The seven modules</h2>
+      <ul>
+        <li><strong>Link Checker</strong> - rule-based URL feature analysis combined with a Random Forest classifier trained on phishing URL features.</li>
+        <li><strong>Message Checker</strong> - transparent keyword and pattern rules for common Indian scam categories combined with a TF-IDF + Logistic Regression text classifier.</li>
+        <li><strong>Mail Checker</strong> - rule-based email phishing analysis: sender-domain and display-name impersonation, Reply-To mismatch, suspicious TLDs, scam wording, credential requests, risky attachments and embedded links.</li>
+        <li><strong>Loan App Scanner</strong> - static APK manifest and permission analysis using Androguard, or manual permission list analysis, with dangerous permission combinations.</li>
+        <li><strong>Job Offer Checker</strong> - rule-based detection of fake job offer patterns such as advance fees, no interview, unrealistic salaries and early document requests.</li>
+        <li><strong>Deepfake Checker</strong> - preliminary media screening using metadata markers, compression and noise inconsistency analysis and face-region comparisons with OpenCV.</li>
+        <li><strong>Live Cybersecurity Dashboard</strong> - real statistics from the local SQLite database with charts and 5-second auto-refresh.</li>
+      </ul>
+
+      <h2>How the risk score is calculated</h2>
+      <p>All modules return the same result structure: a risk level, a 0-100 score, reasons, recommendations and the detection methods used.</p>
+      <ul>
+        <li><strong>0 - 29: SAFE</strong> - no major warning signs found.</li>
+        <li><strong>30 - 69: SUSPICIOUS</strong> - some warning signs present; verify before acting.</li>
+        <li><strong>70 - 100: DANGEROUS</strong> - strong signs of fraud; do not interact and report if affected.</li>
+      </ul>
+      <p>For the Link Checker and Message Checker, the final score is a documented weighted combination: <strong>65% rule-based score + 35% machine-learning model estimate</strong>. The model estimate is how often similar training examples were labelled fraudulent - it is a model output, not a verified probability that this specific item is fraud. Other modules are rule-based.</p>
+
+      <h2>Privacy and security</h2>
+      <ul>
+        <li>Messages and pasted emails are analysed in memory only and are never stored or logged.</li>
+        <li>Uploaded APKs, images and videos are saved with random names and <strong>deleted immediately after analysis</strong>.</li>
+        <li>Only the check type, risk level, score and timestamp are stored in the SQLite database for dashboard statistics.</li>
+        <li>APK analysis is static (manifest read only): an APK is never installed or executed.</li>
+        <li>Links are parsed as text only and never visited.</li>
+        <li>The site uses CSRF protection, rate limiting, secure headers and a strict Content Security Policy.</li>
+      </ul>
+
+      <h2>Honest limitations</h2>
+      <ul>
+        <li>ScamShield is a screening aid, not proof. A SAFE result does not guarantee something is genuine, and a high score can occasionally be a false alarm.</li>
+        <li>The included demo datasets are small and manually created; a model trained on them overfits and its test accuracy is not a real-world performance claim. Train on a larger public dataset (for example the Kaggle "Phishing Site URLs" dataset) for realistic evaluation.</li>
+        <li>Deepfake screening uses classical image forensics, not a deep neural detector. It can miss carefully made deepfakes and can flag heavily edited or compressed genuine media.</li>
+        <li>APK analysis checks permissions and manifest metadata only - it does not inspect code behaviour or network traffic.</li>
+        <li>Scam patterns are written mainly for Indian English and Hindi-transliterated scam messages; other languages and new scam styles may be missed.</li>
+        <li>The dashboard shows activity on this local machine only. The application is designed to run locally on 127.0.0.1 and is not hardened for public internet deployment.</li>
+      </ul>
+
+      <h2>Technology used</h2>
+      <p>Python 3.12, Flask, Flask-WTF (CSRF), Flask-Limiter, Flask-SQLAlchemy with SQLite, scikit-learn, joblib, pandas, NumPy, OpenCV, Pillow, Androguard, Chart.js, HTML, CSS and vanilla JavaScript.</p>
+    </div>
+
+    <aside class="prose-aside">
+      <div class="panel info-panel">
+        <h3>Emergency contacts</h3>
+        <ul class="check-list">
+          <li>Indian Cyber Crime Helpline: <a href="tel:{{ helpline_number }}">{{ helpline_number }}</a></li>
+          <li>National Cyber Crime Reporting Portal: <a href="{{ complaint_website }}" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a></li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>Created by</h3>
+        <p class="muted"><strong>Bhargav</strong> - academic final-year project. ScamShield is not affiliated with any bank, government body or law-enforcement agency.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

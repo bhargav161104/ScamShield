@@ -1,0 +1,64 @@
+<section class="result-card risk-{{ result.risk_level|lower }}" aria-live="polite">
+  <div class="result-header">
+    <div class="result-headline">
+      <p class="result-eyebrow">Analysis result{% if result.check_id %} &middot; Check #{{ result.check_id }}{% endif %}</p>
+      <p class="result-title">
+        <span class="risk-badge risk-badge-{{ result.risk_level|lower }}">{{ result.risk_level }}</span>
+        <span class="result-score">{{ result.risk_score }}<span class="result-score-max">/100</span></span>
+      </p>
+    </div>
+    <div class="score-meter">
+      <progress class="score-progress" max="100" value="{{ result.risk_score }}" aria-label="Risk score {{ result.risk_score }} out of 100 ({{ result.risk_level }})">{{ result.risk_score }}%</progress>
+      <div class="score-scale" aria-hidden="true">
+        <span>0 &middot; Safe</span>
+        <span>30 &middot; Suspicious</span>
+        <span>70 &middot; Dangerous</span>
+      </div>
+    </div>
+  </div>
+
+  {% if result.helpline %}
+  <div class="helpline-banner" role="alert">
+    <p class="helpline-title">Report this immediately</p>
+    <p>Call the Indian Cyber Crime Helpline <a href="tel:{{ result.helpline.number }}">{{ result.helpline.number }}</a> or file a complaint at
+      <a href="{{ result.helpline.website }}" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a>.
+      Keep screenshots and transaction details as evidence.</p>
+  </div>
+  {% endif %}
+
+  {% if result.disclaimer %}
+  <p class="result-disclaimer"><strong>Important:</strong> {{ result.disclaimer }}</p>
+  {% endif %}
+
+  <div class="result-grid">
+    <div class="result-section">
+      <h3>Why this score</h3>
+      {% if result.reasons %}
+      <ul class="reason-list">
+        {% for reason in result.reasons %}
+        <li>{{ reason }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">No suspicious signs were found.</p>
+      {% endif %}
+    </div>
+    <div class="result-section">
+      <h3>What you should do</h3>
+      <ul class="advice-list">
+        {% for tip in result.recommendations %}
+        <li>{{ tip }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="result-method">
+    <h3>Detection method</h3>
+    <ul class="tag-list">
+      {% for method in result.detection_method %}
+      <li class="tag">{{ method }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>

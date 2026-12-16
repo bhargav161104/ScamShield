@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block title %}Message Checker | ScamShield{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div class="container">
+    <p class="page-kicker">Module 02</p>
+    <h1>Message Checker</h1>
+    <p class="page-text">Paste a suspicious SMS, WhatsApp or email message to check for common Indian scam patterns. Your message is analysed in memory only and is never stored or logged.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container checker-layout">
+    <div class="checker-main">
+      <form class="panel form-panel" method="post" action="{{ url_for('main.message_checker') }}" data-loading-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="label-row">
+          <label class="field-label" for="message-input">Message text</label>
+          <span class="char-counter" data-char-counter="message-input">0 / 5000</span>
+        </div>
+        <textarea class="text-input text-area" id="message-input" name="message" rows="6" maxlength="5000" minlength="5" required placeholder="Paste the full message here...">{{ message_value }}</textarea>
+        <p class="field-hint">For your privacy, the text is cleared from the form after it is checked. Only the risk level and score are counted in dashboard statistics.</p>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-loading-text="Analysing...">Check Message</button>
+        </div>
+      </form>
+
+      {% if errors %}
+      <div class="alert alert-error" role="alert">
+        <p class="alert-title">Please fix the following:</p>
+        <ul>
+          {% for error in errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if result %}
+      {% include "_result.html" %}
+
+      <section class="panel details-panel">
+        <h3>Technical details</h3>
+        <dl class="details-grid">
+          <div class="detail-item">
+            <dt>Rule-based score</dt>
+            <dd>{{ result.details.rule_score }} / 100</dd>
+          </div>
+          <div class="detail-item">
+            <dt>ML model estimate</dt>
+            <dd>{% if result.details.ml_probability_percent is not none %}{{ result.details.ml_probability_percent }}%{% else %}Not available (model not loaded){% endif %}</dd>
+          </div>
+          <div class="detail-item">
+            <dt>Scam categories matched</dt>
+            <dd>
+              {% if result.details.matched_categories %}
+              <ul class="tag-list">
+                {% for category in result.details.matched_categories %}
+                <li class="tag">{{ category }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None</span>
+              {% endif %}
+            </dd>
+          </div>
+          <div class="detail-item">
+            <dt>Suspicious links inside message</dt>
+            <dd>
+              {% if result.details.suspicious_link_hosts %}
+              <ul class="tag-list">
+                {% for host in result.details.suspicious_link_hosts %}
+                <li class="tag">{{ host }}</li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <span class="muted">None detected</span>
+              {% endif %}
+            </dd>
+          </div>
+        </dl>
+        {% if result.details.ml_note %}
+        <p class="field-hint">{{ result.details.ml_note }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="checker-aside">
+      <div class="panel info-panel">
+        <h3>Scam types we detect</h3>
+        <ul class="check-list">
+          <li>Fake KYC / bank account block alerts</li>
+          <li>"Digital arrest" and fake police or CBI threats</li>
+          <li>OTP theft and "share this code" tricks</li>
+          <li>Fake parcel or delivery fee messages</li>
+          <li>Lottery and prize money scams</li>
+          <li>Task-based earning and Telegram investment scams</li>
+          <li>Fake customer care numbers and payment requests</li>
+        </ul>
+      </div>
+      <div class="panel info-panel">
+        <h3>Remember</h3>
+        <p class="muted">A genuine OTP message says "do not share this OTP". If someone asks you to share a code, it is always a scam - no exceptions.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}

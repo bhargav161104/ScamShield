@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <div class="container hero-inner">
+    <p class="hero-kicker">AI-Based Cybercrime Detection &amp; Awareness for India</p>
+    <h1 class="hero-title">Check it before you <span>click, pay or trust.</span></h1>
+    <p class="hero-text">
+      ScamShield analyses suspicious links, messages, loan apps, job offers and images or videos,
+      explains the warning signs in simple language and gives you a clear 0-100 risk score with
+      practical next steps. Everything runs locally on your own computer.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ url_for('main.link_checker') }}">Check a suspicious link</a>
+      <a class="btn btn-ghost" href="{{ url_for('main.dashboard') }}">Open Live Dashboard</a>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-heading">
+      <h2>Seven tools, one risk scale</h2>
+      <p>Every module returns the same clear result: a score from 0 to 100, the reasons behind it, and what you should do next.</p>
+    </div>
+
+    <div class="card-grid">
+      <article class="module-card">
+        <p class="module-number">01</p>
+        <h3>Link Checker</h3>
+        <p>Paste a suspicious URL. ScamShield inspects its structure, domain and keywords (without ever opening it) using transparent rules plus a Random Forest model.</p>
+        <a class="card-link" href="{{ url_for('main.link_checker') }}">Check a link</a>
+      </article>
+
+      <article class="module-card">
+        <p class="module-number">02</p>
+        <h3>Message Checker</h3>
+        <p>Paste an SMS or WhatsApp message. It detects fake KYC alerts, "digital arrest" threats, OTP theft attempts, lottery and task scams, and more.</p>
+        <a class="card-link" href="{{ url_for('main.message_checker') }}">Check a message</a>
+      </article>
+
+      <article class="module-card">
+        <p class="module-number">03</p>
+        <h3>Mail Checker</h3>
+        <p>Paste a suspicious email with its headers. It flags spoofed sender domains, display-name impersonation, Reply-To tricks, phishing wording, risky attachments and suspicious links.</p>
+        <a class="card-link" href="{{ url_for('main.mail_checker') }}">Check an email</a>
+      </article>
+
+      <article class="module-card">
+        <p class="module-number">04</p>
+        <h3>Loan App Scanner</h3>
+        <p>Upload an APK for static permission analysis (never installed or executed) or paste a permission list manually to spot predatory loan apps.</p>
+        <a class="card-link" href="{{ url_for('main.loan_scanner') }}">Scan a loan app</a>
+      </article>
+
+      <article class="module-card">
+        <p class="module-number">05</p>
+        <h3>Job Offer Checker</h3>
+        <p>Paste a job offer or recruiter message. It flags registration fees, missing interviews, unrealistic salaries, fake government jobs and document requests.</p>
+        <a class="card-link" href="{{ url_for('main.job_checker') }}">Check a job offer</a>
+      </article>
+
+      <article class="module-card">
+        <p class="module-number">06</p>
+        <h3>Deepfake Checker</h3>
+        <p>Upload a JPG, PNG or MP4 for preliminary forensic screening: metadata, compression and noise inconsistencies, and face-region checks.</p>
+        <a class="card-link" href="{{ url_for('main.deepfake_checker') }}">Screen media</a>
+      </article>
+
+      <article class="module-card">
+        <p class="module-number">07</p>
+        <h3>Live Cybersecurity Dashboard</h3>
+        <p>See real statistics of checks performed on this machine: totals, risk distribution, module usage and activity over the last 7 days. Updated every 5 seconds.</p>
+        <a class="card-link" href="{{ url_for('main.dashboard') }}">View dashboard</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-heading">
+      <h2>How the risk score works</h2>
+      <p>The same documented scoring method is used for every check.</p>
+    </div>
+    <div class="scale-grid">
+      <div class="scale-card scale-safe">
+        <p class="scale-range">0 - 29</p>
+        <h3>SAFE</h3>
+        <p>No major warning signs were found. Stay alert anyway: a low score does not guarantee that something is genuine.</p>
+      </div>
+      <div class="scale-card scale-suspicious">
+        <p class="scale-range">30 - 69</p>
+        <h3>SUSPICIOUS</h3>
+        <p>Some warning signs are present. Verify independently before clicking, paying or sharing anything.</p>
+      </div>
+      <div class="scale-card scale-dangerous">
+        <p class="scale-range">70 - 100</p>
+        <h3>DANGEROUS</h3>
+        <p>Strong signs of fraud. Do not interact. If you already lost money, report to 1930 or cybercrime.gov.in.</p>
+      </div>
+    </div>
+    <div class="steps-grid">
+      <div class="step">
+        <p class="step-number">1</p>
+        <h3>Paste or upload</h3>
+        <p>Enter the link, message, email, APK permission or job offer, or upload an image or video. Nothing is shared with anyone.</p>
+      </div>
+      <div class="step">
+        <p class="step-number">2</p>
+        <h3>Rules + AI model</h3>
+        <p>Transparent rules catch known scam patterns, while trained machine-learning models (links and messages) add an independent estimate. Final score = 65% rules + 35% model.</p>
+      </div>
+      <div class="step">
+        <p class="step-number">3</p>
+        <h3>Score + clear advice</h3>
+        <p>You get a risk level, the specific reasons found, and step-by-step recommendations. Only the result summary is counted in dashboard statistics.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="emergency-card">
+      <div>
+        <h2>Already lost money or shared an OTP?</h2>
+        <p>Act fast. Report the fraud immediately so banks and law enforcement can try to freeze the transfer. Keep screenshots, phone numbers and transaction IDs as evidence.</p>
+      </div>
+      <div class="emergency-actions">
+        <a class="btn btn-danger" href="tel:{{ helpline_number }}">Call helpline {{ helpline_number }}</a>
+        <a class="btn btn-ghost" href="{{ complaint_website }}" target="_blank" rel="noopener noreferrer">File a complaint online</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-heading">
+      <h2>Everyday safety habits</h2>
+      <p>Simple rules that stop most online scams in India.</p>
+    </div>
+    <ul class="tips-grid">
+      <li class="tip-card"><strong>Never share OTPs.</strong> No bank, company or government officer will ever ask for your OTP, PIN or CVV.</li>
+      <li class="tip-card"><strong>Check the domain carefully.</strong> "sbi-kyc-update.online" is not "sbi.co.in". Look for misspellings, extra hyphens and unusual endings like .xyz or .top.</li>
+      <li class="tip-card"><strong>No real "digital arrest".</strong> Police or CBI officers do not video-call people to demand money. Hang up and call 1930.</li>
+      <li class="tip-card"><strong>Never pay for a job.</strong> Genuine employers do not ask for registration, training or security deposits.</li>
+      <li class="tip-card"><strong>Use official app stores.</strong> Avoid loan apps sent as APK files on WhatsApp or Telegram. Check the lender's RBI registration.</li>
+      <li class="tip-card"><strong>Verify before you believe.</strong> A panic-inducing photo or video call can be manipulated. Verify through a separate, trusted channel.</li>
+    </ul>
+  </div>
+</section>
+{% endblock %}
