@@ -10,13 +10,14 @@ Security notes:
 """
 from __future__ import annotations
 
+import hmac
 import os
 import re
 import uuid
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
-from app import limiter
+from app import _is_production, limiter
 from app.database import get_dashboard_stats, record_check
 from app.modules.deepfake_checker import (
     ALLOWED_IMAGE_EXTENSIONS,
@@ -73,6 +74,43 @@ def _safe_remove(path: str | None) -> None:
             os.remove(path)
     except OSError:
         current_app.logger.warning("Could not delete temporary upload file.")
+
+
+# --------------------------------------------------------------------------
+# Health / reverse-proxy verification endpoint
+# --------------------------------------------------------------------------
+@main_bp.route("/healthz")
+def healthz():
+    """Liveness probe; proxy diagnostics require the Vercel-injected secret."""
+    payload = {"status": "ok", "service": "scamshield"}
+    configured_secret = str(current_app.config.get("ORIGIN_SECRET") or "")
+    supplied_secret = request.headers.get("X-Origin-Secret", "")
+    has_valid_secret = bool(configured_secret) and hmac.compare_digest(
+        supplied_secret.encode("utf-8"), configured_secret.encode("utf-8")
+    )
+    # Unauthenticated diagnostics are only for local development. On Render
+    # (production) a direct request gets just status/service, so spoofed
+    # X-Forwarded-* headers and query strings are never reflected back.
+    if has_valid_secret or (not configured_secret and not _is_production()):
+        raw_forwarded_for = request.headers.get("X-Forwarded-For", "")
+        forwarded_for_entries = len(
+            [part for part in raw_forwarded_for.split(",") if part.strip()]
+        )
+        payload.update(
+            {
+                "scheme": request.scheme,
+                "host": request.host,
+                "secure": request.is_secure,
+                "client_ip": request.remote_addr,
+                "proxy_trusted": bool(current_app.config.get("TRUST_PROXY")),
+                "origin_locked": bool(configured_secret),
+                "forwarded_for_entries": forwarded_for_entries,
+                "query": request.query_string.decode("utf-8", "replace")[:200],
+            }
+        )
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # --------------------------------------------------------------------------

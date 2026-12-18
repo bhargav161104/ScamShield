@@ -6,17 +6,19 @@ and security headers, registers routes and error handlers.
 """
 from __future__ import annotations
 
+import hmac
 import os
 import secrets
 from datetime import timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask, render_template, request
+from flask import Flask, abort, render_template, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.database import db, init_db
 
@@ -46,6 +48,30 @@ CONTENT_SECURITY_POLICY = (
 )
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    """Read a boolean environment variable (1/true/yes/on)."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read a non-negative integer environment variable, falling back to default."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return default
+
+
+def _is_production() -> bool:
+    """True when running as a deployed service (Render or APP_ENV=production)."""
+    return os.environ.get("APP_ENV", "").strip().lower() == "production" or _env_flag("RENDER")
+
+
 def create_app(config: dict | None = None) -> Flask:
     """Application factory used by run.py and by the tests."""
     app = Flask(__name__, template_folder="templates", static_folder="static")
@@ -55,10 +81,26 @@ def create_app(config: dict | None = None) -> Flask:
     database_dir.mkdir(parents=True, exist_ok=True)
     uploads_dir.mkdir(parents=True, exist_ok=True)
 
-    secret_key = os.environ.get("SECRET_KEY")
-    if not secret_key:
-        # Fallback so the app still starts locally if .env is missing.
-        secret_key = secrets.token_hex(32)
+    secret_from_config = bool(config and config.get("SECRET_KEY"))
+    if secret_from_config:
+        secret_key = config["SECRET_KEY"]
+    else:
+        secret_key = (os.environ.get("SECRET_KEY") or "").strip()
+        if _is_production():
+            # On Render the secret must come from Render environment variables.
+            # Never fall back to a random key in production: a new key on every
+            # restart would invalidate sessions and CSRF tokens unpredictably.
+            if not secret_key:
+                raise RuntimeError(
+                    "SECRET_KEY environment variable is required in production."
+                )
+            if len(secret_key) < 32 or secret_key == "replace-with-a-long-random-secret-key":
+                raise RuntimeError(
+                    "SECRET_KEY must be a long random value (at least 32 characters) in production."
+                )
+        if not secret_key:
+            # Local development fallback so the app still starts if .env is missing.
+            secret_key = secrets.token_hex(32)
 
     app.config.update(
         SECRET_KEY=secret_key,
@@ -74,12 +116,64 @@ def create_app(config: dict | None = None) -> Flask:
         PERMANENT_SESSION_LIFETIME=timedelta(hours=1),
         # Flask-WTF expects the CSRF token lifetime in seconds.
         WTF_CSRF_TIME_LIMIT=2 * 60 * 60,
+        # Keep the strict HTTPS Referer check for CSRF-protected forms.
+        WTF_CSRF_SSL_STRICT=True,
+        # Reverse proxy support is OFF locally. On Render set TRUST_PROXY=1 so
+        # X-Forwarded-* headers from Vercel/Render are trusted for scheme, host
+        # and client IP. Hop counts are configurable via PROXY_FIX_* variables.
+        # Evidence for the default chain (browser -> Vercel -> Render):
+        #   - Vercel overwrites X-Forwarded-For with the single visitor IP.
+        #   - Render keeps that header and appends the connecting hop.
+        # So X-Forwarded-For reaches Flask with 2 entries (x_for=2). Confirm on
+        # the deployed service with /healthz before relying on it.
+        TRUST_PROXY=_env_flag("TRUST_PROXY"),
+        PROXY_FIX_X_FOR=_env_int("PROXY_FIX_X_FOR", 2),
+        PROXY_FIX_X_PROTO=_env_int("PROXY_FIX_X_PROTO", 1),
+        PROXY_FIX_X_HOST=_env_int("PROXY_FIX_X_HOST", 1),
+        PROXY_FIX_X_PORT=_env_int("PROXY_FIX_X_PORT", 0),
+        PROXY_FIX_X_PREFIX=_env_int("PROXY_FIX_X_PREFIX", 0),
+        # Shared proxy secret that Vercel attaches to every proxied request
+        # (x-origin-secret header). When set, requests that do not come through
+        # Vercel are rejected, so client-supplied X-Forwarded-* headers can
+        # never reach ProxyFix. Not needed for local development.
+        ORIGIN_SECRET=(os.environ.get("ORIGIN_SECRET") or "").strip(),
         RATELIMIT_ENABLED=True,
         RATELIMIT_STORAGE_URI="memory://",
         RATELIMIT_HEADERS_ENABLED=True,
     )
     if config:
         app.config.update(config)
+
+    origin_secret = str(app.config.get("ORIGIN_SECRET") or "").strip()
+    app.config["ORIGIN_SECRET"] = origin_secret
+    if _is_production() and app.config.get("TRUST_PROXY") and not origin_secret:
+        # Never trust forwarded headers on a publicly reachable origin: without
+        # the Vercel-injected secret, direct requests could spoof them.
+        raise RuntimeError(
+            "ORIGIN_SECRET environment variable is required when TRUST_PROXY is enabled in production."
+        )
+
+    if origin_secret:
+        @app.before_request
+        def require_vercel_origin():
+            # /healthz stays open so Render's health check (which does not send
+            # the secret) works; it returns diagnostics only, no private data.
+            if request.endpoint == "main.healthz":
+                return None
+            supplied = request.headers.get("X-Origin-Secret", "")
+            if not hmac.compare_digest(supplied.encode("utf-8"), origin_secret.encode("utf-8")):
+                abort(403)
+            return None
+
+    if app.config.get("TRUST_PROXY"):
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=max(0, int(app.config["PROXY_FIX_X_FOR"])),
+            x_proto=max(0, int(app.config["PROXY_FIX_X_PROTO"])),
+            x_host=max(0, int(app.config["PROXY_FIX_X_HOST"])),
+            x_port=max(0, int(app.config["PROXY_FIX_X_PORT"])),
+            x_prefix=max(0, int(app.config["PROXY_FIX_X_PREFIX"])),
+        )
 
     db.init_app(app)
     csrf.init_app(app)
@@ -106,6 +200,10 @@ def create_app(config: dict | None = None) -> Flask:
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        # Pages contain fresh CSRF tokens and private analysis results, so they
+        # must never be cached by a browser or by a reverse-proxy CDN (Vercel).
+        if request.endpoint != "static" and response.mimetype in ("text/html", "application/json"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     @app.errorhandler(CSRFError)
