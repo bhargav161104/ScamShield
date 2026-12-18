@@ -1,0 +1,71 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ScamShield | Cyber Safety India</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #08111f;
+      color: white;
+    }
+    header {
+      padding: 22px 8%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #243247;
+    }
+    .logo { font-size: 26px; font-weight: bold; color: #42d6a4; }
+    header a { color: white; text-decoration: none; }
+    .hero { text-align: center; padding: 90px 20px 65px; }
+    .hero h1 { font-size: clamp(38px, 6vw, 64px); margin: 10px; }
+    .hero h1 span { color: #42d6a4; }
+    .hero p { color: #aab8ca; font-size: 18px; line-height: 1.7; }
+    .modules {
+      max-width: 1100px;
+      margin: auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: #111f32;
+      border: 1px solid #263b52;
+      padding: 25px;
+      border-radius: 14px;
+    }
+    .card h2 { color: #42d6a4; font-size: 20px; }
+    .card p { color: #aab8ca; line-height: 1.6; }
+    .note { text-align: center; color: #8293a8; padding: 35px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">ScamShield</div>
+    <a href="#modules">Explore Checkers</a>
+  </header>
+
+  <section class="hero">
+    <h1>Your Digital Safety Starts With <span>ScamShield</span></h1>
+    <p>Check suspicious links, messages, emails, loan apps,<br>
+    job offers and deepfake media.</p>
+  </section>
+
+  <section class="modules" id="modules">
+    <div class="card"><h2>Link Checker</h2><p>Screen suspicious website links.</p></div>
+    <div class="card"><h2>Message Checker</h2><p>Identify suspicious messages and scam patterns.</p></div>
+    <div class="card"><h2>Mail Checker</h2><p>Check emails for phishing warning signs.</p></div>
+    <div class="card"><h2>Loan App Scanner</h2><p>Screen Android app permissions.</p></div>
+    <div class="card"><h2>Job Offer Checker</h2><p>Review suspicious job offers.</p></div>
+    <div class="card"><h2>Deepfake Checker</h2><p>Screen images and videos for warning signs.</p></div>
+  </section>
+
+  <div class="note">ScamShield — An educational cybersecurity project.</div>
+</body>
+</html>
