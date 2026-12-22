@@ -33,11 +33,12 @@ limiter = Limiter(
     default_limits=[],
 )
 
-# Content-Security-Policy: scripts only from this site and the official
-# Chart.js CDN; no inline scripts or styles are used in the templates.
+# Content-Security-Policy: scripts from this site, the official Chart.js CDN,
+# and Vercel Analytics. A single inline script is used for Vercel Analytics
+# initialization (window.va function stub).
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' https://cdn.jsdelivr.net; "
+    "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
     "style-src 'self'; "
     "img-src 'self' data:; "
     "font-src 'self'; "
