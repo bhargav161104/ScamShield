@@ -235,6 +235,7 @@ The SQLite database (`database/scamshield.db`) is created automatically on first
 | `PROXY_FIX_X_HOST` | Trusted proxy hops for the host (`X-Forwarded-Host`) | `1` |
 | `PROXY_FIX_X_PORT` / `PROXY_FIX_X_PREFIX` | Trusted hops for port / path prefix (not needed for Vercel -> Render) | `0` / `0` |
 | `ORIGIN_SECRET` | Shared proxy secret attached by Vercel as `x-origin-secret`. When set, Flask rejects requests without it (403). Required when `TRUST_PROXY=1` in production. Separate from `SECRET_KEY`. | (unset) |
+| `PUBLIC_ORIGIN` | Canonical public origin (for example `https://scamshield-secure.vercel.app`). When set, Flask pins `request.host`/scheme to this origin before CSRF validation, so HTML forms work behind the Vercel -> Render proxy even though Render's `Host` header is `*.onrender.com`. | (unset) |
 
 ---
 
@@ -242,7 +243,7 @@ The SQLite database (`database/scamshield.db`) is created automatically on first
 
 ```
 Visitor browser
-   |  https://scamshield-frontend.vercel.app/...   (the only domain users see)
+   |  https://scamshield-secure.vercel.app/...   (the only domain users see)
    v
 Vercel project (Root Directory: frontend/) -- catch-all route in frontend/vercel.json -->
    |  https://scamshield-nysa.onrender.com/...  (original path, query, method, headers and body forwarded)
@@ -250,7 +251,7 @@ Vercel project (Root Directory: frontend/) -- catch-all route in frontend/vercel
 Render web service (gunicorn run:app) -> origin-secret check -> Flask app (ProxyFix trusts the documented hops)
 ```
 
-- The browser only talks to `https://scamshield-frontend.vercel.app`; no template, JS or CSS file contains the Render URL (a test asserts this).
+- The browser only talks to `https://scamshield-secure.vercel.app`; no template, JS or CSS file contains the Render URL (a test asserts this).
 - `frontend/vercel.json` uses one documented catch-all `routes` entry: `"src": "/(.*)"` -> `"dest": "https://scamshield-nysa.onrender.com/$1"`. The destination is a literal URL (no `${VAR}` interpolation); `$1` keeps the original path, Vercel forwards the query string, method, headers and body, and omitting `methods` makes the route match every HTTP method.
 - The same route uses Vercel's documented `request.headers` transform to set `x-origin-secret: $ORIGIN_SECRET` on every proxied request (Vercel docs: "Restricting your origin to Vercel traffic"). `env` inside the transform is the documented whitelist for that value - it is not used to build the destination URL. The exact file passes Vercel's official schema at `https://openapi.vercel.sh/vercel.json` (the schema declares `env` on route transforms as "An array of environment variable names that should be replaced at runtime in the args value").
 - `frontend/` contains **only** `vercel.json` (the old static placeholder was moved to `docs/legacy-frontend-placeholder.html`). Vercel checks the filesystem before rewrites/routes, so any `index.html` in the deploy root would hide the Flask app.
@@ -259,10 +260,10 @@ Render web service (gunicorn run:app) -> origin-secret check -> Flask app (Proxy
 ### How ProxyFix trusts headers safely
 
 - Locally `TRUST_PROXY=0` (default), so `ProxyFix` is not installed and forged `X-Forwarded-*` headers are ignored.
-- On Render set `TRUST_PROXY=1` and `ORIGIN_SECRET` (same value as Vercel). When `ORIGIN_SECRET` is configured, every route except `/healthz` rejects requests whose `x-origin-secret` header does not match (constant-time comparison, HTTP 403). Vercel's `set` transform replaces any visitor-supplied value, so direct requests to the `onrender.com` URL cannot inject `X-Forwarded-*` headers. Production startup fails if `TRUST_PROXY=1` without `ORIGIN_SECRET`.
+- On Render set `TRUST_PROXY=1`, `ORIGIN_SECRET` (same value as Vercel) and `PUBLIC_ORIGIN=https://scamshield-secure.vercel.app`. `ProxyFix` restores the visitor IP, scheme and host from the trusted proxy headers, and `PUBLIC_ORIGIN` then pins `request.host` and scheme to the public Vercel origin before Flask-WTF's CSRF check. This pinning matters because Render delivers `Host: scamshield-nysa.onrender.com` while the browser sends `Referer: https://scamshield-secure.vercel.app/...`; without a matching host, Flask-WTF rejects every POST with HTTP 400 "Form session expired". When `ORIGIN_SECRET` is configured, every route except `/healthz` rejects requests whose `x-origin-secret` header does not match (constant-time comparison, HTTP 403). Vercel's `set` transform replaces any visitor-supplied value, so direct requests to the `onrender.com` URL cannot inject `X-Forwarded-*` headers. Production startup fails if `TRUST_PROXY=1` without `ORIGIN_SECRET`.
 - `/healthz` stays open without the secret so Render's health check works, but it returns **only** `{"status":"ok","service":"scamshield"}` unless the request carries the correct `x-origin-secret` (or the app is running locally/development). So a direct request to Render's `/healthz` never sees `scheme`, `host`, `client_ip`, `proxy_trusted`, `origin_locked`, `forwarded_for_entries` or the echoed `query` - even if the caller spoofs `X-Forwarded-*` headers or the query string.
 - **Evidence for the hop counts (`x_for=2`, `x_proto=1`, `x_host=1`):** Vercel's request-header docs state that Vercel overwrites `X-Forwarded-For` with the single public IP of the visitor; Render's proxy keeps the incoming `X-Forwarded-For` and appends the connecting hop. Flask therefore receives two entries (`visitor, vercel-hop`) and `x_for=2` reads the second entry from the right - the visitor IP set by Vercel, never a leftmost client-supplied entry. `X-Forwarded-Proto` and `X-Forwarded-Host` each arrive as one value, hence `1`.
-- **Verify on the live service (do not assume):** open `https://scamshield-frontend.vercel.app/healthz?probe=1` and compare `client_ip` with your public IP shown by any "what is my IP" page; expect `forwarded_for_entries: 2`. If `client_ip` is a Vercel/Render address instead, tune `PROXY_FIX_X_FOR` on Render and redeploy. Also open `https://scamshield-nysa.onrender.com/` directly: it must return HTTP 403 (origin lock working), and `https://scamshield-nysa.onrender.com/healthz?probe=1` directly must return only `{"status":"ok","service":"scamshield"}` (no diagnostics leaked).
+- **Verify on the live service (do not assume):** open `https://scamshield-secure.vercel.app/healthz?probe=1` and compare `client_ip` with your public IP shown by any "what is my IP" page; expect `forwarded_for_entries: 2`. If `client_ip` is a Vercel/Render address instead, tune `PROXY_FIX_X_FOR` on Render and redeploy. Also open `https://scamshield-nysa.onrender.com/` directly: it must return HTTP 403 (origin lock working), and `https://scamshield-nysa.onrender.com/healthz?probe=1` directly must return only `{"status":"ok","service":"scamshield"}` (no diagnostics leaked).
 - If a header has fewer entries than the trusted hop count, Werkzeug ignores it and keeps the socket address, so an under-count never trusts extra data.
 - Why it matters: Flask-WTF's CSRF check requires the HTTPS `Referer` host to match `request.host`, and secure session cookies need `request.is_secure` to be true behind a TLS-terminating proxy.
 
@@ -286,6 +287,7 @@ Environment variables on Render:
 | `SESSION_COOKIE_SECURE` | `1` | Session cookie sent only over HTTPS. |
 | `TRUST_PROXY` | `1` | Enables `ProxyFix` (requires `ORIGIN_SECRET` in production). |
 | `ORIGIN_SECRET` | 64-character random hex | Generate a SECOND separate value the same way. Paste the same value into Vercel. Requests without Vercel's `x-origin-secret` header get 403. This is not the Flask `SECRET_KEY`. |
+| `PUBLIC_ORIGIN` | `https://scamshield-secure.vercel.app` | Pins the request host and HTTPS scheme to the public Vercel origin before CSRF validation, so form POSTs succeed even though Render's `Host` header is `*.onrender.com`. |
 | `PROXY_FIX_X_FOR` | `2` | Vercel-supplied visitor IP + Render-appended hop (confirm with `/healthz`). |
 | `PROXY_FIX_X_PROTO` | `1` | |
 | `PROXY_FIX_X_HOST` | `1` | |
@@ -295,7 +297,7 @@ Environment variables on Render:
 
 | Setting | Value |
 |---|---|
-| Project | `scamshield-frontend` with domain `https://scamshield-frontend.vercel.app` |
+| Project | ScamShield Vercel project with domain `https://scamshield-secure.vercel.app` |
 | Git repository | `bhargav161104/ScamShield`, branch `main` (if the existing Vercel project is connected to a different repo, either reconnect it to this repo or copy `frontend/vercel.json` to that repo's deploy root and remove its `index.html`/build output so it cannot shadow the proxy) |
 | Root Directory | `frontend` |
 | Framework Preset | `Other` |
@@ -308,10 +310,10 @@ Do **not** add `SECRET_KEY` or any other Flask secret to Vercel. `ORIGIN_SECRET`
 
 ### Verify after deploying
 
-1. Open `https://scamshield-frontend.vercel.app/healthz?probe=1`. It should return JSON like:
+1. Open `https://scamshield-secure.vercel.app/healthz?probe=1`. It should return JSON like:
 
 ```json
-{"status":"ok","service":"scamshield","scheme":"https","host":"scamshield-frontend.vercel.app","secure":true,"client_ip":"<your public IP>","proxy_trusted":true,"origin_locked":true,"forwarded_for_entries":2,"query":"probe=1"}
+{"status":"ok","service":"scamshield","scheme":"https","host":"scamshield-secure.vercel.app","secure":true,"client_ip":"<your public IP>","proxy_trusted":true,"origin_locked":true,"forwarded_for_entries":2,"query":"probe=1"}
 ```
 
    - `scheme` must be `https`, `host` must be the Vercel domain, `secure` must be `true`, `origin_locked` must be `true` and `query` must be `probe=1` (proves path + query preservation).
@@ -342,7 +344,7 @@ Do **not** add `SECRET_KEY` or any other Flask secret to Vercel. `ORIGIN_SECRET`
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-**Last run result: 145 passed** (about 15 seconds on this laptop).
+**Last run result: 155 passed** (about 15 seconds on this laptop).
 
 What the test suite covers (each test uses its own temporary SQLite database and
 uploads folder, never your real data):
@@ -363,6 +365,7 @@ uploads folder, never your real data):
 - Dashboard API returns real counts, `Cache-Control: no-store`, 7-day activity, latest checks
 - Trained model artifacts and their metadata exist in `models/`
 - Deployment: `ProxyFix` is off locally by default; with `TRUST_PROXY=1` it restores HTTPS, the Vercel host and the visitor IP; short `X-Forwarded-For` chains are ignored; client-supplied leading entries are not trusted; hop counts are configurable by env
+- Public origin: `PUBLIC_ORIGIN` pins `request.host` and scheme to the configured Vercel origin even when Render's `Host` header is `*.onrender.com` and `ProxyFix` is off; CSRF-protected POSTs then succeed with the Vercel `Referer` while foreign `Referer` values still get HTTP 400; invalid `PUBLIC_ORIGIN` values fail startup
 - Origin lock: requests without the Vercel `x-origin-secret` header get 403 (including forged `X-Forwarded-For`), `/healthz` stays open for health checks but returns only `status`/`service` to unauthenticated/direct callers (spoofed headers and query are not reflected), and production refuses to enable `TRUST_PROXY` without `ORIGIN_SECRET`; the secret never appears in responses
 - CSRF POSTs and file uploads work through the trusted proxy and a foreign `Referer` is rejected; temp uploads are still deleted
 - Production mode requires a strong `SECRET_KEY` (startup error if missing/weak) while local development still starts without one; the secret never appears in responses

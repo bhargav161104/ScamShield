@@ -11,6 +11,7 @@ import os
 import secrets
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from flask import Flask, abort, render_template, request
@@ -70,6 +71,61 @@ def _env_int(name: str, default: int) -> int:
 def _is_production() -> bool:
     """True when running as a deployed service (Render or APP_ENV=production)."""
     return os.environ.get("APP_ENV", "").strip().lower() == "production" or _env_flag("RENDER")
+
+
+def _parse_public_origin(raw: str) -> tuple[str, str] | None:
+    """Validate PUBLIC_ORIGIN and return (scheme, host[:port]) or None."""
+    value = (raw or "").strip()
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise RuntimeError("PUBLIC_ORIGIN is not a valid URL.") from exc
+    if parsed.scheme not in {"http", "https"}:
+        raise RuntimeError("PUBLIC_ORIGIN must use http:// or https://.")
+    if not hostname:
+        raise RuntimeError("PUBLIC_ORIGIN must include a hostname.")
+    if parsed.username or parsed.password:
+        raise RuntimeError("PUBLIC_ORIGIN must not include credentials.")
+    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        raise RuntimeError("PUBLIC_ORIGIN must be an origin without a path, query or fragment.")
+    host = hostname.lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    default_port = 443 if parsed.scheme == "https" else 80
+    if port is not None and port != default_port:
+        host = f"{host}:{port}"
+    return parsed.scheme, host
+
+
+class _PublicOriginMiddleware:
+    """Pin the WSGI host and scheme to the configured public origin.
+
+    Flask-WTF's HTTPS CSRF check compares the browser Referer with
+    ``https://{request.host}/``. Behind the Vercel -> Render proxy, Render
+    delivers ``Host: *.onrender.com`` while the browser sends the Vercel
+    origin as Referer, so the request must be canonicalised before Flask
+    parses it. This wrapper runs after ProxyFix so forwarded headers cannot
+    override the configured public origin.
+    """
+
+    def __init__(self, wsgi_app, scheme: str, host: str):
+        self.wsgi_app = wsgi_app
+        self.scheme = scheme
+        self.host = host
+
+    def __call__(self, environ, start_response):
+        environ["HTTP_HOST"] = self.host
+        environ["wsgi.url_scheme"] = self.scheme
+        environ["SERVER_NAME"] = self.host
+        if ":" in self.host and not self.host.endswith("]"):
+            environ["SERVER_NAME"], environ["SERVER_PORT"] = self.host.rsplit(":", 1)
+        else:
+            environ["SERVER_PORT"] = "443" if self.scheme == "https" else "80"
+        return self.wsgi_app(environ, start_response)
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -137,6 +193,10 @@ def create_app(config: dict | None = None) -> Flask:
         # Vercel are rejected, so client-supplied X-Forwarded-* headers can
         # never reach ProxyFix. Not needed for local development.
         ORIGIN_SECRET=(os.environ.get("ORIGIN_SECRET") or "").strip(),
+        # Canonical public origin (for example https://scamshield-secure.vercel.app).
+        # When set, request.host/scheme are pinned to this origin before CSRF
+        # validation, so HTML forms work even when Render's Host header differs.
+        PUBLIC_ORIGIN=(os.environ.get("PUBLIC_ORIGIN") or "").strip(),
         RATELIMIT_ENABLED=True,
         RATELIMIT_STORAGE_URI="memory://",
         RATELIMIT_HEADERS_ENABLED=True,
@@ -146,6 +206,13 @@ def create_app(config: dict | None = None) -> Flask:
 
     origin_secret = str(app.config.get("ORIGIN_SECRET") or "").strip()
     app.config["ORIGIN_SECRET"] = origin_secret
+    public_origin = _parse_public_origin(str(app.config.get("PUBLIC_ORIGIN") or ""))
+    if public_origin is not None:
+        public_scheme, public_host = public_origin
+        app.config["PUBLIC_ORIGIN"] = f"{public_scheme}://{public_host}"
+    else:
+        public_scheme = public_host = ""
+        app.config["PUBLIC_ORIGIN"] = ""
     if _is_production() and app.config.get("TRUST_PROXY") and not origin_secret:
         # Never trust forwarded headers on a publicly reachable origin: without
         # the Vercel-injected secret, direct requests could spoof them.
@@ -164,6 +231,11 @@ def create_app(config: dict | None = None) -> Flask:
             if not hmac.compare_digest(supplied.encode("utf-8"), origin_secret.encode("utf-8")):
                 abort(403)
             return None
+
+    if public_host:
+        # Inner wrapper: canonicalise after ProxyFix has processed forwarded
+        # headers, before Flask creates the request and before CSRF runs.
+        app.wsgi_app = _PublicOriginMiddleware(app.wsgi_app, public_scheme, public_host)
 
     if app.config.get("TRUST_PROXY"):
         app.wsgi_app = ProxyFix(

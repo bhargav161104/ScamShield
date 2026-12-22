@@ -18,8 +18,9 @@ from app import create_app
 from app.database import db
 
 ROOT = Path(__file__).resolve().parent.parent
-VERCEL_HOST = "scamshield-frontend.vercel.app"
-RENDER_ORIGIN = "https://scamshield-nysa.onrender.com"
+VERCEL_HOST = "scamshield-secure.vercel.app"
+RENDER_HOST = "scamshield-nysa.onrender.com"
+RENDER_ORIGIN = f"https://{RENDER_HOST}"
 ORIGIN_SECRET_VALUE = "c" * 64
 PROXY_HEADERS = {
     # Vercel overwrites X-Forwarded-For with the visitor IP, then Render appends
@@ -118,6 +119,103 @@ def test_proxy_fix_hops_are_configurable_with_env(tmp_path, monkeypatch):
     assert data["client_ip"] == "198.51.100.4"
     assert data["host"] == VERCEL_HOST
     _dispose(application)
+
+
+def test_public_origin_fixes_csrf_when_render_host_differs_and_proxyfix_off(tmp_path):
+    # Reproduces the deployed failure: Render's Host header is *.onrender.com,
+    # the browser posts from the Vercel origin, and ProxyFix is not enabled.
+    # Without PUBLIC_ORIGIN Flask-WTF sees request.host=onrender.com and rejects
+    # every POST with 400 "Form session expired".
+    application = _make_app(
+        tmp_path,
+        {"WTF_CSRF_ENABLED": True, "PUBLIC_ORIGIN": f"https://{VERCEL_HOST}"},
+    )
+    client = application.test_client()
+    base_url = f"https://{RENDER_HOST}"
+    proxy_headers = {
+        "X-Forwarded-Host": VERCEL_HOST,
+        "X-Forwarded-Proto": "https",
+    }
+    page = client.get(
+        "/link-checker", base_url=base_url, headers=proxy_headers
+    ).get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+
+    good = client.post(
+        "/link-checker",
+        base_url=base_url,
+        data={"csrf_token": token, "url": "https://www.google.com"},
+        headers={**proxy_headers, "Referer": f"https://{VERCEL_HOST}/link-checker"},
+    )
+    assert good.status_code == 200
+    assert "risk-badge-safe" in good.get_data(as_text=True)
+
+    bad = client.post(
+        "/link-checker",
+        base_url=base_url,
+        data={"csrf_token": token, "url": "https://www.google.com"},
+        headers={**proxy_headers, "Referer": "https://evil.example/link-checker"},
+    )
+    assert bad.status_code == 400
+    assert "Form session expired" in bad.get_data(as_text=True)
+    _dispose(application)
+
+
+def test_public_origin_pins_host_and_https_scheme_without_proxyfix(tmp_path):
+    application = _make_app(
+        tmp_path, {"PUBLIC_ORIGIN": f"https://{VERCEL_HOST}/"}
+    )
+    assert application.config["PUBLIC_ORIGIN"] == f"https://{VERCEL_HOST}"
+    data = application.test_client().get(
+        "/healthz", headers={"Host": RENDER_HOST}
+    ).get_json()
+    assert data["scheme"] == "https"
+    assert data["host"] == VERCEL_HOST
+    assert data["secure"] is True
+    assert data["proxy_trusted"] is False
+    _dispose(application)
+
+
+def test_public_origin_overrides_spoofed_forwarded_host_after_proxyfix(tmp_path):
+    application = _make_app(
+        tmp_path,
+        {
+            "TRUST_PROXY": True,
+            "ORIGIN_SECRET": ORIGIN_SECRET_VALUE,
+            "PUBLIC_ORIGIN": f"https://{VERCEL_HOST}",
+        },
+    )
+    data = application.test_client().get(
+        "/healthz",
+        headers={
+            "X-Origin-Secret": ORIGIN_SECRET_VALUE,
+            "X-Forwarded-For": "203.0.113.9, 10.0.0.5",
+            "X-Forwarded-Proto": "http",
+            "X-Forwarded-Host": "evil.example",
+        },
+    ).get_json()
+    assert data["host"] == VERCEL_HOST
+    assert data["scheme"] == "https"
+    assert data["secure"] is True
+    assert data["client_ip"] == "203.0.113.9"
+    _dispose(application)
+
+
+@pytest.mark.parametrize(
+    "bad_origin",
+    [
+        "scamshield-secure.vercel.app",
+        "ftp://scamshield-secure.vercel.app",
+        "https://user:pass@scamshield-secure.vercel.app",
+        "https://scamshield-secure.vercel.app/path",
+        "https://scamshield-secure.vercel.app?probe=1",
+        "https://scamshield-secure.vercel.app#fragment",
+        "https://scamshield-secure.vercel.app:notaport",
+    ],
+)
+def test_invalid_public_origin_is_rejected(tmp_path, bad_origin):
+    with pytest.raises(RuntimeError, match="PUBLIC_ORIGIN"):
+        _make_app(tmp_path, {"PUBLIC_ORIGIN": bad_origin})
 
 
 # ---------------------------------------------------------------------------

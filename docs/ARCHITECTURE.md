@@ -393,7 +393,7 @@ Consequences: **no inline scripts, no inline `style=` attributes, no inline even
 
 - **New checker module:** create `app/modules/new_checker.py` with `analyze_*()` returning `build_result(...)`; add a route + template extending `base.html` including `_result.html`; add a label in `CHECK_TYPE_LABELS` and allow the type in `CHECK_TYPES` (and any migration note for the DB check constraint - the column is a free VARCHAR, so only the app-level tuple needs updating); add tests.
 - **New URL feature:** append to `FEATURE_NAMES` and `extract_url_features()` in `utils/features.py`, then retrain with `train.py` (the saved metadata records feature order).
-- **Production deployment:** the app is designed to run on Render with Gunicorn (`run:app`) behind the Vercel reverse proxy described in section 10: set `APP_ENV=production`, `TRUST_PROXY=1`, `SESSION_COOKIE_SECURE=1` and a strong `SECRET_KEY` in Render environment variables; use a persistent limiter storage (e.g. Redis) if you ever scale beyond a single instance.
+- **Production deployment:** the app is designed to run on Render with Gunicorn (`run:app`) behind the Vercel reverse proxy described in section 10: set `APP_ENV=production`, `TRUST_PROXY=1`, `ORIGIN_SECRET` (matching Vercel), `PUBLIC_ORIGIN=https://scamshield-secure.vercel.app`, `SESSION_COOKIE_SECURE=1` and a strong `SECRET_KEY` in Render environment variables; use a persistent limiter storage (e.g. Redis) if you ever scale beyond a single instance.
 
 ---
 
@@ -401,7 +401,7 @@ Consequences: **no inline scripts, no inline `style=` attributes, no inline even
 
 ```mermaid
 flowchart LR
-    B[Visitor browser] -->|https://scamshield-frontend.vercel.app| V[Vercel routing layer]
+    B[Visitor browser] -->|https://scamshield-secure.vercel.app| V[Vercel routing layer]
     V -->|catch-all route to https://scamshield-nysa.onrender.com + x-origin-secret| R[Render web service gunicorn run:app]
     R --> G{x-origin-secret matches ORIGIN_SECRET}
     G -->|yes| P[ProxyFix TRUST_PROXY=1]
@@ -411,20 +411,22 @@ flowchart LR
 ```
 
 ```
-Browser (only sees scamshield-frontend.vercel.app)
+Browser (only sees scamshield-secure.vercel.app)
   -> Vercel project, Root Directory frontend/, catch-all route in frontend/vercel.json:
        src "/(.*)" -> dest "https://scamshield-nysa.onrender.com/$1" (literal URL, no env interpolation)
        transform sets x-origin-secret from Vercel env ORIGIN_SECRET; header x-vercel-enable-rewrite-caching: 0
   -> Render keeps X-Forwarded-For (single visitor IP set by Vercel) and appends its own hop -> 2 entries
-     X-Forwarded-Proto=https, X-Forwarded-Host=scamshield-frontend.vercel.app
+     X-Forwarded-Proto=https, X-Forwarded-Host=scamshield-secure.vercel.app
   -> Flask origin check (constant-time compare of x-origin-secret; /healthz stays open for Render health checks but returns only status/service unless the valid secret is present)
   -> Flask ProxyFix (x_for=2, x_proto=1, x_host=1) restores visitor IP, HTTPS scheme and public host
+  -> PUBLIC_ORIGIN pins request.host/scheme to https://scamshield-secure.vercel.app before CSRF validation; Render's Host header is *.onrender.com
   -> Flask routes / templates / checkers respond; HTML + JSON carry Cache-Control: no-store
 ```
 
 - **Why a literal `routes` destination:** Vercel's documented external catch-all route takes a fixed URL plus `$1` for the original path; query string, method, headers and body are forwarded. The only `env` use is the documented `request.headers` transform whitelist for `ORIGIN_SECRET`, not destination interpolation. The exact file is validated against Vercel's official schema at `https://openapi.vercel.sh/vercel.json`, whose route transform schema allows `type: request.headers`, `op: set`, `target.key`, `args`, and `env` (environment variable names replaced at runtime in `args`).
 - **Why `frontend/` holds only `vercel.json`:** Vercel checks the filesystem before routes/rewrites, so a static `index.html` would shadow the proxy (the old placeholder now lives in `docs/legacy-frontend-placeholder.html`).
 - **Why the origin lock exists:** Render's public URL can be called directly, and Render preserves client-supplied `X-Forwarded-For` values before appending its own. Vercel attaches `x-origin-secret` (set, so a visitor cannot supply it) to every proxied request; Flask rejects any other request, so spoofed forwarding headers never reach ProxyFix. In production `TRUST_PROXY=1` requires `ORIGIN_SECRET`.
+- **Why `PUBLIC_ORIGIN` exists:** Flask-WTF's HTTPS CSRF validation compares the browser `Referer` with `https://{request.host}/`. Behind the Vercel -> Render proxy the browser sends `Referer: https://scamshield-secure.vercel.app/...`, but Render delivers `Host: scamshield-nysa.onrender.com` unless the app canonicalises it; even with `ProxyFix`, relying on Render preserving `X-Forwarded-Host` is fragile. `PUBLIC_ORIGIN` pins the WSGI host and scheme to the configured public origin after `ProxyFix` (before Flask parses the request and before CSRF runs). Without it every browser POST fails with HTTP 400 "Form session expired" whenever the host does not match the Referer.
 - **Why `x_for=2`:** Vercel's docs say it overwrites `X-Forwarded-For` with the visitor's public IP; Render appends the connecting hop, giving two entries. ProxyFix reads the second from the right (the Vercel-supplied IP), never a leftmost client-supplied entry. Confirm on the live service with `/healthz?probe=1` (`client_ip`, `forwarded_for_entries`, `query`, `origin_locked`).
 - **Why no-store everywhere:** proxied responses pass through Vercel's CDN, so both the Vercel header rule (`x-vercel-enable-rewrite-caching: 0`) and Flask's `Cache-Control: no-store` on HTML/JSON prevent caching of CSRF tokens and private check results. Static assets are still cacheable.
 - **Status endpoint:** `GET /healthz` stays unauthenticated for Render health checks but returns only `status` and `service` to direct/unauthenticated production requests (no diagnostics, no reflected headers or query). With the valid `x-origin-secret` (Vercel route) or in local development it returns `status`, `scheme`, `host`, `secure`, `client_ip`, `proxy_trusted`, `origin_locked`, `forwarded_for_entries` and `query` for verifying the deployed proxy chain.
