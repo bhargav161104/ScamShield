@@ -1818,3 +1818,76 @@ select.text-input option {
     height: 230px;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Slow form submission notice (shown if a free-hosted backend is cold-starting)
+   The form was already submitted once; this overlay never re-submits it.
+   -------------------------------------------------------------------------- */
+
+.slow-submit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 8, 18, 0.86);
+  backdrop-filter: blur(6px);
+}
+
+.slow-submit-card {
+  width: min(100%, 460px);
+  padding: 30px 26px;
+  text-align: center;
+  border: 1px solid rgba(89, 132, 204, 0.4);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(19, 35, 63, 0.98), rgba(10, 19, 38, 0.98));
+  box-shadow: 0 24px 60px rgba(2, 8, 23, 0.6);
+}
+
+.slow-submit-brand {
+  margin: 0 0 16px;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.slow-submit-brand span {
+  color: var(--teal);
+}
+
+.slow-submit-spinner {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 18px;
+  border: 4px solid rgba(63, 169, 255, 0.18);
+  border-top-color: var(--accent);
+  border-right-color: var(--teal);
+  border-radius: 50%;
+  animation: slow-submit-spin 0.95s linear infinite;
+}
+
+.slow-submit-title {
+  margin: 0 0 10px;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.slow-submit-text {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+@keyframes slow-submit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slow-submit-spinner {
+    animation: none;
+  }
+}

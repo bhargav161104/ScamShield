@@ -42,22 +42,32 @@
     });
   }
 
-  // 2. Loading state on submit (prevents accidental double submissions)
+  // 2. Loading state on submit (prevents accidental double submissions and
+  //    shows a branded notice if the free-hosted backend is still waking up)
   var loadingForms = document.querySelectorAll("form[data-loading-form]");
   loadingForms.forEach(function (form) {
-    form.addEventListener("submit", function () {
+    form.addEventListener("submit", function (event) {
       var button = form.querySelector('button[type="submit"]');
       if (!button) {
         return;
       }
-      if (button.dataset.loading === "true") {
+      if (form.dataset.submitting === "true" || button.dataset.loading === "true") {
+        // Block a second submit (double click, Enter, or scripted re-submit):
+        // the same POST must never be sent twice.
+        event.preventDefault();
         return;
       }
+      form.dataset.submitting = "true";
       button.dataset.loading = "true";
       button.dataset.originalText = button.textContent;
       var loadingText = button.getAttribute("data-loading-text") || "Working...";
       button.textContent = loadingText;
       button.disabled = true;
+      var noticeTimer = window.setTimeout(function () {
+        if (form.dataset.submitting === "true") {
+          showSlowSubmitNotice();
+        }
+      }, 6000);
       // Keep the form submittable: a disabled submit button does not block
       // the submit event that is already in progress, and its name is unused.
       window.setTimeout(function () {
@@ -67,11 +77,61 @@
         // Re-enable if the page is restored from the back/forward cache.
         window.addEventListener("pageshow", function onShow() {
           window.removeEventListener("pageshow", onShow);
+          window.clearTimeout(noticeTimer);
+          removeSlowSubmitNotice();
+          form.dataset.submitting = "false";
           restoreButton(button);
         });
       }, 0);
     });
   });
+
+  function showSlowSubmitNotice() {
+    if (document.querySelector("[data-slow-submit-overlay]")) {
+      return;
+    }
+    var overlay = document.createElement("div");
+    overlay.className = "slow-submit-overlay";
+    overlay.setAttribute("data-slow-submit-overlay", "");
+    overlay.setAttribute("role", "status");
+    overlay.setAttribute("aria-live", "polite");
+
+    var card = document.createElement("div");
+    card.className = "slow-submit-card";
+
+    var brand = document.createElement("p");
+    brand.className = "slow-submit-brand";
+    brand.appendChild(document.createTextNode("Scam"));
+    var brandAccent = document.createElement("span");
+    brandAccent.textContent = "Shield";
+    brand.appendChild(brandAccent);
+
+    var spinner = document.createElement("div");
+    spinner.className = "slow-submit-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+
+    var title = document.createElement("p");
+    title.className = "slow-submit-title";
+    title.textContent = "Waking up ScamShield… Please wait.";
+
+    var text = document.createElement("p");
+    text.className = "slow-submit-text";
+    text.textContent = "Your form was submitted once. Please do not refresh, close this tab or press submit again while the secure free-hosted backend finishes starting.";
+
+    card.appendChild(brand);
+    card.appendChild(spinner);
+    card.appendChild(title);
+    card.appendChild(text);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  }
+
+  function removeSlowSubmitNotice() {
+    var existing = document.querySelector("[data-slow-submit-overlay]");
+    if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+  }
 
   function restoreButton(button) {
     if (button.dataset.loading !== "true") {

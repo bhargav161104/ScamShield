@@ -402,7 +402,10 @@ Consequences: **no inline scripts, no inline `style=` attributes, no inline even
 ```mermaid
 flowchart LR
     B[Visitor browser] -->|https://scamshield-secure.vercel.app| V[Vercel routing layer]
-    V -->|catch-all route to https://scamshield-nysa.onrender.com + x-origin-secret| R[Render web service gunicorn run:app]
+    V -->|GET/HEAD HTML without scamshield_awake cookie| W[Static wake page /__scamshield/wake.html]
+    W -->|poll same-origin GET /healthz| V
+    V -->|awake cookie set, POST, API, static, healthz| C[catch-all route to https://scamshield-nysa.onrender.com + x-origin-secret]
+    C --> R[Render web service gunicorn run:app]
     R --> G{x-origin-secret matches ORIGIN_SECRET}
     G -->|yes| P[ProxyFix TRUST_PROXY=1]
     G -->|no 403| X[Rejected]
@@ -412,9 +415,14 @@ flowchart LR
 
 ```
 Browser (only sees scamshield-secure.vercel.app)
-  -> Vercel project, Root Directory frontend/, catch-all route in frontend/vercel.json:
-       src "/(.*)" -> dest "https://scamshield-nysa.onrender.com/$1" (literal URL, no env interpolation)
-       transform sets x-origin-secret from Vercel env ORIGIN_SECRET; header x-vercel-enable-rewrite-caching: 0
+  -> Vercel project, Root Directory frontend/, routes in frontend/vercel.json in order:
+       1. /__scamshield/wake.css and /__scamshield/wake.js -> static assets served by Vercel
+       2. /__scamshield/wake(.html)? -> /__scamshield/wake.html
+       3. cold-start gate: methods GET/HEAD, Accept matches text/html, no scamshield_awake cookie,
+          path excludes __scamshield/, healthz, api/, static/ -> dest /__scamshield/wake.html
+          (no-store, security headers, CSP script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none')
+       4. catch-all: src "/(.*)" -> dest "https://scamshield-nysa.onrender.com/$1" (literal URL, no env interpolation)
+          transform sets x-origin-secret from Vercel env ORIGIN_SECRET; header x-vercel-enable-rewrite-caching: 0
   -> Render keeps X-Forwarded-For (single visitor IP set by Vercel) and appends its own hop -> 2 entries
      X-Forwarded-Proto=https, X-Forwarded-Host=scamshield-secure.vercel.app
   -> Flask origin check (constant-time compare of x-origin-secret; /healthz stays open for Render health checks but returns only status/service unless the valid secret is present)
@@ -423,8 +431,16 @@ Browser (only sees scamshield-secure.vercel.app)
   -> Flask routes / templates / checkers respond; HTML + JSON carry Cache-Control: no-store
 ```
 
+Cold-start flow while Render is asleep:
+
+1. A visitor opens any HTML page; with no `scamshield_awake` cookie, Vercel answers immediately with the static branded wake page ("Waking up ScamShield… Please wait.", spinner, status line, hidden error panel with retry button) instead of waiting on the sleeping Render request.
+2. `wake.js` polls same-origin `GET /healthz` through the catch-all proxy (so Vercel still attaches `x-origin-secret`). Requests are sequential `GET`s with `cache: "no-store"` and `Accept: application/json`; each attempt has a 20 s `AbortController` timeout, retries back off from 2.5 s to a 5 s cap, and an overall 120 s deadline stops polling and reveals the retry panel. Any non-200 status, network failure or malformed payload is treated as "not ready yet"; only HTTP 200 with `{"status":"ok","service":"scamshield"}` advances the state.
+3. On readiness the controller writes `scamshield_awake=1; Path=/; Max-Age=600; SameSite=Lax` (plus `Secure` on HTTPS) and calls `window.location.replace(window.location.href)` on the exact original URL, which now bypasses the gate and proxies to the awake Flask app. The 10-minute lifetime is shorter than Render's ~15-minute idle sleep, so normal browsing skips the wake page.
+4. POST/PUT/PATCH/DELETE requests never match the gate and are proxied once; the wake page contains no forms and `wake.js` never submits or replays requests. Inside Flask, `main.js` additionally blocks duplicate submit events with `preventDefault()` and, after 6 s, shows a branded slow-submit overlay stating the form was already submitted once; it never re-submits, and clears on `pageshow`.
+5. No paid service, external uptime monitor, new backend route or new environment variable is involved; `/healthz` remains a lightweight, session-free `GET` with no `Set-Cookie` and `no-store`.
+
 - **Why a literal `routes` destination:** Vercel's documented external catch-all route takes a fixed URL plus `$1` for the original path; query string, method, headers and body are forwarded. The only `env` use is the documented `request.headers` transform whitelist for `ORIGIN_SECRET`, not destination interpolation. The exact file is validated against Vercel's official schema at `https://openapi.vercel.sh/vercel.json`, whose route transform schema allows `type: request.headers`, `op: set`, `target.key`, `args`, and `env` (environment variable names replaced at runtime in `args`).
-- **Why `frontend/` holds only `vercel.json`:** Vercel checks the filesystem before routes/rewrites, so a static `index.html` would shadow the proxy (the old placeholder now lives in `docs/legacy-frontend-placeholder.html`).
+- **Why `frontend/` holds only `vercel.json` plus the `__scamshield/` wake assets and no `index.html`:** Vercel checks the filesystem before routes/rewrites, so a static `index.html` in the deploy root would shadow the proxy (the old placeholder now lives in `docs/legacy-frontend-placeholder.html`). The wake page and its CSS/JS are intentionally small static files under the reserved `/__scamshield/` path: the gate route rewrites HTML navigations there, and the filesystem routes serve them before the catch-all, so they never shadow real Flask routes. They contain no backend URL, secret or inline code and carry the same security headers plus a strict CSP.
 - **Why the origin lock exists:** Render's public URL can be called directly, and Render preserves client-supplied `X-Forwarded-For` values before appending its own. Vercel attaches `x-origin-secret` (set, so a visitor cannot supply it) to every proxied request; Flask rejects any other request, so spoofed forwarding headers never reach ProxyFix. In production `TRUST_PROXY=1` requires `ORIGIN_SECRET`.
 - **Why `PUBLIC_ORIGIN` exists:** Flask-WTF's HTTPS CSRF validation compares the browser `Referer` with `https://{request.host}/`. Behind the Vercel -> Render proxy the browser sends `Referer: https://scamshield-secure.vercel.app/...`, but Render delivers `Host: scamshield-nysa.onrender.com` unless the app canonicalises it; even with `ProxyFix`, relying on Render preserving `X-Forwarded-Host` is fragile. `PUBLIC_ORIGIN` pins the WSGI host and scheme to the configured public origin after `ProxyFix` (before Flask parses the request and before CSRF runs). Without it every browser POST fails with HTTP 400 "Form session expired" whenever the host does not match the Referer.
 - **Why `x_for=2`:** Vercel's docs say it overwrites `X-Forwarded-For` with the visitor's public IP; Render appends the connecting hop, giving two entries. ProxyFix reads the second from the right (the Vercel-supplied IP), never a leftmost client-supplied entry. Confirm on the live service with `/healthz?probe=1` (`client_ip`, `forwarded_for_entries`, `query`, `origin_locked`).

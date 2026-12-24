@@ -499,48 +499,89 @@ def test_healthz_echoes_query_string_for_proxy_verification(client):
 def test_vercel_config_proxies_every_path_to_render_without_caching():
     config = json.loads((ROOT / "frontend" / "vercel.json").read_text(encoding="utf-8"))
     assert "rewrites" not in config  # one documented catch-all route is used
-    assert config["routes"] == [
-        {
-            "src": "/(.*)",
-            "dest": f"{RENDER_ORIGIN}/$1",
-            "transforms": [
-                {
-                    "type": "request.headers",
-                    "op": "set",
-                    "target": {"key": "x-origin-secret"},
-                    "args": "$ORIGIN_SECRET",
-                    "env": ["ORIGIN_SECRET"],
-                }
-            ],
-        }
-    ]
-    route = config["routes"][0]
+    routes = config["routes"]
+    catch_all = routes[-1]
+    assert catch_all == {
+        "src": "/(.*)",
+        "dest": f"{RENDER_ORIGIN}/$1",
+        "transforms": [
+            {
+                "type": "request.headers",
+                "op": "set",
+                "target": {"key": "x-origin-secret"},
+                "args": "$ORIGIN_SECRET",
+                "env": ["ORIGIN_SECRET"],
+            }
+        ],
+    }
     # Literal destination: no env interpolation or ${VAR} placeholders.
-    assert route["dest"].startswith(RENDER_ORIGIN + "/")
-    assert "$1" in route["dest"]  # original path is preserved
-    assert "env" not in route
-    assert "methods" not in route  # route matches every HTTP method
+    assert catch_all["dest"].startswith(RENDER_ORIGIN + "/")
+    assert "$1" in catch_all["dest"]  # original path is preserved
+    assert "env" not in catch_all
+    assert "methods" not in catch_all  # route matches every HTTP method
     serialized = json.dumps(config)
     assert "${" not in serialized
     assert "RENDER_ORIGIN" not in serialized
 
-    header_rule = config["headers"][0]
-    assert header_rule["source"] == "/(.*)"
-    header_map = {item["key"].lower(): item["value"] for item in header_rule["headers"]}
+    # The cold-start gate is served ahead of the catch-all only for HTML
+    # navigations (GET/HEAD) without the short-lived awake cookie.
+    gate_routes = [route for route in routes[:-1] if route.get("has")]
+    assert len(gate_routes) == 1
+    gate = gate_routes[0]
+    assert gate["dest"] == "/__scamshield/wake.html"
+    assert gate["methods"] == ["GET", "HEAD"]
+    assert gate["has"] == [
+        {"type": "header", "key": "accept", "value": {"re": "(?i)text/html"}}
+    ]
+    assert gate["missing"] == [{"type": "cookie", "key": "scamshield_awake"}]
+    gate_headers = {key.lower(): value for key, value in gate["headers"].items()}
+    assert gate_headers["cache-control"] == "no-store"
+    assert "form-action 'none'" in gate_headers["content-security-policy"]
+
+    # Static wake assets are mapped explicitly before the catch-all.
+    static_routes = [route for route in routes[:-1] if "has" not in route]
+    assert {route["dest"] for route in static_routes} == {
+        "/__scamshield/wake.html",
+        "/__scamshield/wake.css",
+        "/__scamshield/wake.js",
+    }
+
+    header_rules = {rule["source"]: rule for rule in config["headers"]}
+    header_map = {
+        item["key"].lower(): item["value"]
+        for item in header_rules["/(.*)"]["headers"]
+    }
     assert header_map["x-vercel-enable-rewrite-caching"] == "0"
+    wake_headers = {
+        item["key"].lower(): item["value"]
+        for item in header_rules["/__scamshield/(.*)"]["headers"]
+    }
+    assert wake_headers["cache-control"] == "no-store"
+    assert "form-action 'none'" in wake_headers["content-security-policy"]
 
     raw = serialized.lower()
     assert "secret_key" not in raw
 
 
-def test_vercel_root_has_no_static_files_that_could_shadow_the_proxy():
+def test_vercel_root_has_only_wake_assets_and_no_file_can_shadow_the_proxy():
     frontend = ROOT / "frontend"
-    assert sorted(p.name for p in frontend.iterdir()) == ["vercel.json"]
+    assert sorted(p.name for p in frontend.iterdir()) == ["__scamshield", "vercel.json"]
+    wake_dir = frontend / "__scamshield"
+    assert sorted(p.name for p in wake_dir.iterdir()) == [
+        "wake.css",
+        "wake.html",
+        "wake.js",
+    ]
+    assert not (frontend / "index.html").exists()
 
 
 def test_browser_assets_do_not_hardcode_backend_urls():
     files = []
-    for folder in [ROOT / "app" / "templates", ROOT / "app" / "static"]:
+    for folder in [
+        ROOT / "app" / "templates",
+        ROOT / "app" / "static",
+        ROOT / "frontend" / "__scamshield",
+    ]:
         files.extend(p for p in folder.rglob("*") if p.is_file())
     assert files
     for path in files:

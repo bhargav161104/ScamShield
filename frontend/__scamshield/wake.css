@@ -1,0 +1,396 @@
+/* ScamShield cold-start gate (served by Vercel while the Render backend wakes). */
+:root {
+  --wake-bg: #070d1a;
+  --wake-surface: #0f1b33;
+  --wake-surface-2: #13233f;
+  --wake-border: #223457;
+  --wake-text: #e8eefc;
+  --wake-muted: #9db0d4;
+  --wake-accent: #3fa9ff;
+  --wake-teal: #26e0b0;
+  --wake-font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-x: hidden;
+  font-family: var(--wake-font);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--wake-text);
+  background-color: var(--wake-bg);
+  background-image:
+    radial-gradient(900px 480px at 10% -10%, rgba(63, 169, 255, 0.18), transparent 62%),
+    radial-gradient(760px 420px at 94% 4%, rgba(38, 224, 176, 0.12), transparent 60%);
+  background-repeat: no-repeat;
+}
+
+.wake-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(7, 13, 26, 0.12), rgba(4, 8, 18, 0.72));
+}
+
+.wake-grid,
+.wake-radar,
+.wake-glow {
+  position: absolute;
+  display: block;
+}
+
+.wake-grid {
+  inset: -48px;
+  background-image:
+    linear-gradient(rgba(96, 150, 230, 0.075) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 150, 230, 0.075) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, rgba(0, 0, 0, 0.92), transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, rgba(0, 0, 0, 0.92), transparent 78%);
+  animation: wake-grid-drift 24s linear infinite;
+}
+
+.wake-radar {
+  top: 50%;
+  left: 50%;
+  width: 118vmax;
+  height: 118vmax;
+  margin: -59vmax 0 0 -59vmax;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle, rgba(63, 169, 255, 0.08) 0 1px, transparent 1px 64px),
+    conic-gradient(from 0deg, transparent 0deg, rgba(38, 224, 176, 0.12) 24deg, transparent 62deg);
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 42%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 42%, transparent 70%);
+  opacity: 0.8;
+  animation: wake-radar-spin 28s linear infinite;
+}
+
+.wake-glow {
+  border-radius: 50%;
+  filter: blur(2px);
+  opacity: 0.65;
+}
+
+.wake-glow-a {
+  top: -22vmax;
+  left: -16vmax;
+  width: 58vmax;
+  height: 58vmax;
+  background: radial-gradient(circle, rgba(63, 169, 255, 0.3), rgba(63, 169, 255, 0.06) 48%, transparent 70%);
+  animation: wake-glow-drift 18s ease-in-out infinite alternate;
+}
+
+.wake-glow-b {
+  right: -20vmax;
+  bottom: -24vmax;
+  width: 54vmax;
+  height: 54vmax;
+  background: radial-gradient(circle, rgba(38, 224, 176, 0.22), rgba(38, 224, 176, 0.05) 48%, transparent 70%);
+  animation: wake-glow-drift 22s ease-in-out infinite alternate-reverse;
+}
+
+.wake-shell {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 620px);
+}
+
+.wake-card {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(28px, 5vw, 48px);
+  text-align: center;
+  border: 1px solid rgba(89, 132, 204, 0.35);
+  border-radius: 22px;
+  background:
+    linear-gradient(145deg, rgba(19, 35, 63, 0.96), rgba(10, 19, 38, 0.96));
+  box-shadow:
+    0 24px 60px rgba(2, 8, 23, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.wake-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--wake-accent), var(--wake-teal), transparent);
+  opacity: 0.9;
+}
+
+.wake-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.wake-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 46px;
+  background: linear-gradient(160deg, var(--wake-accent), #1d6fd0 62%, var(--wake-teal));
+  clip-path: polygon(50% 0, 94% 16%, 88% 68%, 50% 100%, 12% 68%, 6% 16%);
+  box-shadow: 0 0 24px rgba(63, 169, 255, 0.35);
+}
+
+.wake-mark-core {
+  width: 16px;
+  height: 20px;
+  border-radius: 5px 5px 9px 9px;
+  background: rgba(7, 13, 26, 0.86);
+  box-shadow: inset 0 0 0 2px rgba(38, 224, 176, 0.75);
+}
+
+.wake-brand-text {
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--wake-text);
+}
+
+.wake-brand-text span {
+  color: var(--wake-teal);
+}
+
+.wake-kicker {
+  margin: 0 0 24px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wake-accent);
+}
+
+.wake-spinner {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 26px;
+}
+
+.wake-spinner-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 5px solid rgba(63, 169, 255, 0.16);
+  border-top-color: var(--wake-accent);
+  border-right-color: var(--wake-teal);
+  box-shadow: 0 0 28px rgba(63, 169, 255, 0.25);
+  animation: wake-spin 0.95s linear infinite;
+}
+
+.wake-spinner-core {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(38, 224, 176, 0.9), rgba(63, 169, 255, 0.35) 55%, transparent 72%);
+  animation: wake-pulse 1.8s ease-in-out infinite;
+}
+
+.wake-title {
+  margin: 0 0 12px;
+  font-size: clamp(1.45rem, 4vw, 2rem);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.wake-detail {
+  max-width: 46ch;
+  margin: 0 auto 18px;
+  color: var(--wake-muted);
+  font-size: 0.98rem;
+}
+
+.wake-status {
+  min-height: 1.6em;
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--wake-teal);
+}
+
+.wake-error {
+  margin-top: 20px;
+  padding: 18px;
+  text-align: left;
+  border: 1px solid rgba(255, 77, 94, 0.45);
+  border-radius: 14px;
+  background: rgba(255, 77, 94, 0.1);
+}
+
+.wake-error[hidden] {
+  display: none;
+}
+
+.wake-error h2 {
+  margin: 0 0 8px;
+  font-size: 1.02rem;
+  color: #ffd7dc;
+}
+
+.wake-error p {
+  margin: 0 0 14px;
+  color: var(--wake-muted);
+  font-size: 0.92rem;
+}
+
+.wake-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 22px;
+  border: 1px solid rgba(63, 169, 255, 0.7);
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 700;
+  color: #06101f;
+  background: linear-gradient(135deg, var(--wake-accent), var(--wake-teal));
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wake-retry:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(63, 169, 255, 0.3);
+}
+
+.wake-retry:focus-visible {
+  outline: 3px solid rgba(38, 224, 176, 0.75);
+  outline-offset: 3px;
+}
+
+.wake-retry:disabled {
+  cursor: wait;
+  opacity: 0.65;
+  transform: none;
+}
+
+.wake-footnote {
+  margin: 26px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid rgba(90, 130, 200, 0.18);
+  font-size: 0.78rem;
+  color: rgba(157, 176, 212, 0.78);
+}
+
+.wake-noscript {
+  margin: 18px auto 0;
+  padding: 14px 18px;
+  max-width: 56ch;
+  text-align: center;
+  border: 1px solid rgba(245, 166, 35, 0.45);
+  border-radius: 12px;
+  color: #ffe5b8;
+  background: rgba(245, 166, 35, 0.12);
+}
+
+[data-wake-root][data-state="ready"] .wake-spinner-ring {
+  animation: none;
+  border-color: var(--wake-teal);
+}
+
+[data-wake-root][data-state="error"] .wake-spinner {
+  display: none;
+}
+
+[data-wake-root][data-state="error"] .wake-status {
+  color: #ffb3bd;
+}
+
+@keyframes wake-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wake-pulse {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes wake-radar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wake-grid-drift {
+  to {
+    transform: translate3d(54px, 54px, 0);
+  }
+}
+
+@keyframes wake-glow-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 2%, 0) scale(1.06);
+  }
+}
+
+@media (max-width: 520px) {
+  body {
+    padding: 16px;
+  }
+
+  .wake-card {
+    padding: 26px 20px;
+    border-radius: 18px;
+  }
+
+  .wake-spinner {
+    width: 72px;
+    height: 72px;
+  }
+
+  .wake-brand-text {
+    font-size: 1.35rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wake-grid,
+  .wake-radar,
+  .wake-glow,
+  .wake-spinner-ring,
+  .wake-spinner-core {
+    animation: none;
+  }
+
+  .wake-retry {
+    transition: none;
+  }
+}

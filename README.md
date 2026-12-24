@@ -63,7 +63,7 @@ ScamShield/
 │   └── static/
 │       ├── css/style.css      # Complete theme (no inline styles anywhere)
 │       └── js/
-│           ├── main.js        # Mobile nav, form loading, char counters, background animations
+│           ├── main.js        # Mobile nav, form loading + duplicate-submit guard, char counters, background animations
 │           └── dashboard.js   # Chart.js charts + 5-second polling of /api/dashboard/stats
 ├── utils/
 │   ├── features.py            # URL parsing + the 20 features shared by train.py and link_checker
@@ -77,7 +77,11 @@ ScamShield/
 ├── database/                  # SQLite file scamshield.db (created automatically on first run)
 ├── uploads/                   # Temporary uploads only; files are deleted right after analysis
 ├── frontend/
-│   └── vercel.json            # Vercel reverse-proxy config (forwards every path to the Render backend)
+│   ├── vercel.json            # Vercel reverse-proxy config + cold-start wake gate
+│   └── __scamshield/          # Static wake assets served by Vercel while Render free tier starts
+│       ├── wake.html          # Branded "Waking up ScamShield… Please wait." loading page
+│       ├── wake.css           # Spinner, error state and responsive dark-theme styles
+│       └── wake.js            # GET /healthz polling, safe retry/timeout, automatic continue
 ├── docs/
 │   ├── PROJECT_REPORT.md      # Full academic project report
 │   ├── ARCHITECTURE.md        # Architecture diagrams and request flows
@@ -90,7 +94,10 @@ ScamShield/
 │   ├── test_scoring.py        # Thresholds, weighting, result structure
 │   ├── test_modules.py        # Unit tests for all six checkers + validators + features
 │   ├── test_routes.py         # HTTP tests: pages, forms, CSRF, rate limit, uploads, privacy, dashboard API
-│   └── test_deployment.py     # ProxyFix, production SECRET_KEY, cache headers, /healthz, vercel.json
+│   ├── test_deployment.py     # ProxyFix, production SECRET_KEY, cache headers, /healthz, vercel.json
+│   ├── test_cold_start.py     # Wake gate routing, wake page, safe retry/timeout, no POST replay
+│   └── js/
+│       └── wake_controller.test.js # Node tests: loading, retry, timeout, error handling
 ├── train.py                   # Trains both ML models and saves them to models/
 ├── run.py                     # Entry point: starts the local server on 127.0.0.1:5000
 ├── requirements.txt           # Pinned dependencies (see Smart App Control note)
@@ -252,10 +259,21 @@ Render web service (gunicorn run:app) -> origin-secret check -> Flask app (Proxy
 ```
 
 - The browser only talks to `https://scamshield-secure.vercel.app`; no template, JS or CSS file contains the Render URL (a test asserts this).
-- `frontend/vercel.json` uses one documented catch-all `routes` entry: `"src": "/(.*)"` -> `"dest": "https://scamshield-nysa.onrender.com/$1"`. The destination is a literal URL (no `${VAR}` interpolation); `$1` keeps the original path, Vercel forwards the query string, method, headers and body, and omitting `methods` makes the route match every HTTP method.
-- The same route uses Vercel's documented `request.headers` transform to set `x-origin-secret: $ORIGIN_SECRET` on every proxied request (Vercel docs: "Restricting your origin to Vercel traffic"). `env` inside the transform is the documented whitelist for that value - it is not used to build the destination URL. The exact file passes Vercel's official schema at `https://openapi.vercel.sh/vercel.json` (the schema declares `env` on route transforms as "An array of environment variable names that should be replaced at runtime in the args value").
-- `frontend/` contains **only** `vercel.json` (the old static placeholder was moved to `docs/legacy-frontend-placeholder.html`). Vercel checks the filesystem before rewrites/routes, so any `index.html` in the deploy root would hide the Flask app.
+- Then `frontend/vercel.json` falls through to one documented catch-all `routes` entry: `"src": "/(.*)"` -> `"dest": "https://scamshield-nysa.onrender.com/$1"`. The destination is a literal URL (no `${VAR}` interpolation); `$1` keeps the original path, Vercel forwards the query string, method, headers and body, and omitting `methods` makes the route match every HTTP method.
+- The same catch-all route uses Vercel's documented `request.headers` transform to set `x-origin-secret: $ORIGIN_SECRET` on every proxied request (Vercel docs: "Restricting your origin to Vercel traffic"). `env` inside the transform is the documented whitelist for that value - it is not used to build the destination URL. The exact file passes Vercel's official schema at `https://openapi.vercel.sh/vercel.json` (the schema declares `env` on route transforms as "An array of environment variable names that should be replaced at runtime in the args value").
+- `frontend/` contains `vercel.json` and the `__scamshield/` wake assets (`wake.html`, `wake.css`, `wake.js`). There is still **no `index.html`** in the deploy root: Vercel checks the filesystem before rewrites/routes, so a root `index.html` would hide the Flask app (the old static placeholder now lives in `docs/legacy-frontend-placeholder.html`). The wake assets live under the reserved `/__scamshield/` path so they cannot shadow normal routes, and a test asserts they contain no backend URL or secret.
 - The `x-vercel-enable-rewrite-caching: 0` header stops Vercel's CDN from caching proxied pages. Flask also sends `Cache-Control: no-store` on HTML and JSON responses, because CSRF tokens and check results are private.
+
+### Cold-start experience (Render free tier)
+
+Render free web services sleep after inactivity and take roughly 30-60 seconds to wake, so Vercel serves a branded loading page for the first HTML navigation instead of leaving the visitor on a hanging request:
+
+1. **Gate:** A route in `frontend/vercel.json` (after the static wake asset routes, before the catch-all) matches `GET`/`HEAD` requests that accept `text/html`, excluding `/__scamshield/`, `/healthz`, `/api/` and `/static/`, when the `scamshield_awake` cookie is missing. It serves the static `/__scamshield/wake.html` page with `Cache-Control: no-store`, the app's security headers and a strict CSP (`script-src 'self'`, `style-src 'self'`, `connect-src 'self'`, `form-action 'none'`).
+2. **Loading page:** Shows the ScamShield brand, the message "Waking up ScamShield… Please wait.", an animated spinner, a polite live status line and (hidden until needed) an error panel with a "Try again" button. It has no forms, no inline scripts/styles and no external requests.
+3. **Safe polling:** `wake.js` polls same-origin `GET /healthz` (`cache: "no-store"`, `credentials: "same-origin"`, `Accept: application/json`). Each attempt uses `AbortController` with a 20-second timeout; retries use escalating backoff (2.5 s base, capped at 5 s) and never overlap; an overall 120-second deadline stops polling and shows the error/retry panel. Non-200 responses, network errors and malformed payloads are treated as "not ready yet" and retried; only HTTP 200 with `{"status":"ok","service":"scamshield"}` counts as ready. Requests are sequential GETs only.
+4. **Automatic continue:** On the first healthy response the controller sets `scamshield_awake=1` (`Path=/; Max-Age=600; SameSite=Lax`, plus `Secure` on HTTPS) and calls `window.location.replace(window.location.href)` on the original URL. The reload now carries the cookie, skips the gate and proxies to the already-awake Flask app. The 10-minute cookie lifetime matches Render's ~15-minute idle sleep window, so normal browsing goes straight to Flask.
+5. **No duplicate POSTs:** The wake gate only matches `GET`/`HEAD`; POST/PUT/PATCH/DELETE requests always fall through to the catch-all and are proxied exactly once. The wake script never submits or replays forms (it only issues `GET /healthz`). Inside the Flask app, `main.js` also blocks duplicate submit events (calling `preventDefault()` on a second submit) and, after 6 seconds, overlays a branded "Waking up ScamShield… Please wait." notice that states the form was already submitted once and does not re-submit it; the overlay is cleared on `pageshow`.
+6. **Security unchanged:** CSRF tokens, secure session cookies, `PUBLIC_ORIGIN` pinning, the origin-secret lock (the wake page's `/healthz` poll goes through the same catch-all transform) and all response headers are unchanged. No paid service, external uptime monitor or new environment variable is introduced.
 
 ### How ProxyFix trusts headers safely
 
@@ -322,6 +340,7 @@ Do **not** add `SECRET_KEY` or any other Flask secret to Vercel. `ORIGIN_SECRET`
 2. Open `/`, `/link-checker` and `/dashboard`: pages must be the Flask app (dark cybersecurity theme), not the old static placeholder.
 3. Submit the Link Checker form: the CSRF-protected POST must work through the Vercel domain (proves method + body + CSRF through the proxy).
 4. Upload a file larger than 4.5 MB through the Vercel domain (see the upload-size note below).
+5. Cold start: in a private window (or after clearing the `scamshield_awake` cookie) wait about 15 minutes for Render to sleep, then open `/link-checker`. The ScamShield wake page with the spinner and "Waking up ScamShield… Please wait." must appear, poll `/healthz`, and automatically reload the original page once the backend responds; after that the `scamshield_awake` cookie (10 minutes) skips the wake page. Submitting a form while the backend is slow must never submit twice.
 
 ### Vercel upload-size limitation
 
@@ -332,7 +351,7 @@ Do **not** add `SECRET_KEY` or any other Flask secret to Vercel. `ORIGIN_SECRET`
 
 ### Cloud limitations to keep in mind
 
-- Render free web services sleep after inactivity and cold-start in about 30-60 seconds, so the first visit after a pause may be slow.
+- Render free web services sleep after inactivity and cold-start in about 30-60 seconds. The first HTML visit after a pause shows the branded Vercel-served wake page, which polls `/healthz`, retries safely and continues automatically; visits within 10 minutes skip the wake page via the `scamshield_awake` cookie. Non-GET requests, `/healthz`, `/api/` and `/static/` never enter the wake gate.
 - Render's free disk is ephemeral: `database/scamshield.db` and `uploads/` reset on every restart or redeploy, so dashboard totals are not permanent.
 - Flask-Limiter uses in-memory storage (`memory://`): limits are per worker and reset on restart.
 
@@ -344,7 +363,9 @@ Do **not** add `SECRET_KEY` or any other Flask secret to Vercel. `ORIGIN_SECRET`
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-**Last run result: 155 passed** (about 15 seconds on this laptop).
+**Last run result: 166 passed** (about 16 seconds on this laptop, including the Node-based wake controller tests).
+
+The wake controller behaviour tests run `tests/js/wake_controller.test.js` with Node.js. If `node` is not on `PATH`, set `NODE_BIN` to the Node executable before running pytest; otherwise that single Python test is skipped while the other cold-start tests still run.
 
 What the test suite covers (each test uses its own temporary SQLite database and
 uploads folder, never your real data):
@@ -370,7 +391,8 @@ uploads folder, never your real data):
 - CSRF POSTs and file uploads work through the trusted proxy and a foreign `Referer` is rejected; temp uploads are still deleted
 - Production mode requires a strong `SECRET_KEY` (startup error if missing/weak) while local development still starts without one; the secret never appears in responses
 - HTML/JSON responses send `Cache-Control: no-store`, static assets do not; `/healthz` returns diagnostics (including `origin_locked`, `forwarded_for_entries` and echoed `query`) only in local development or with the correct origin secret; production direct requests get only `status`/`service`
-- `frontend/vercel.json` proxies every path to the literal `https://scamshield-nysa.onrender.com/$1` with no `${...}` interpolation, sets `x-origin-secret` via the documented transform, disables caching, has no `methods` restriction and contains no `secret_key`; the exact file validates against Vercel's official `vercel.json` schema; `frontend/` has no static file that could shadow the proxy; templates/static never hardcode a backend URL
+- `frontend/vercel.json` proxies every unmatched path to the literal `https://scamshield-nysa.onrender.com/$1` with no `${...}` interpolation, sets `x-origin-secret` via the documented transform, disables caching, has no `methods` restriction and contains no `secret_key`; the exact file validates against Vercel's official `vercel.json` schema; the `frontend/` root contains only `vercel.json` and the `__scamshield/` wake assets (no `index.html` to shadow the proxy); templates/static/wake assets never hardcode a backend URL
+- Cold start: GET/HEAD HTML navigations without the `scamshield_awake` cookie are served the static wake page with `no-store` and strict CSP; the awake cookie skips the gate; POST requests never match the wake gate and go through the catch-all once; `/healthz`, `/api/` and `/static/` bypass the gate; the wake page shows the exact message, spinner, retry button, no forms and no inline scripts/styles; the wake controller (Node tests) covers loading, retry after 503/network failure without overlapping requests, per-request abort timeout, overall timeout with manual retry, malformed payload/JSON handling and cookie flags; `main.js` blocks duplicate submits and the slow-submit overlay contains no re-submission calls; CSRF settings, security headers and the catch-all origin-secret transform are preserved; `/healthz` polling needs no session and sets no cookie
 
 A manual end-to-end check was also run against the real server on `http://127.0.0.1:5000`
 (all pages, static assets, CSRF-protected form posts for every checker, dashboard API and
@@ -426,6 +448,7 @@ show and explain in a viva (e.g. `CATEGORY_RULES` in `message_checker.py`,
 | Cookies | `HttpOnly`, `SameSite=Lax`, `Secure` when `SESSION_COOKIE_SECURE=1`. |
 | Reverse proxy | `ProxyFix` is disabled locally and enabled only with `TRUST_PROXY=1` on Render, trusting exactly the documented hop counts. An `x-origin-secret` header injected by Vercel and verified by Flask (constant-time) rejects direct requests, so client-supplied forwarding headers cannot be spoofed. |
 | Caching | HTML and JSON responses send `Cache-Control: no-store`; Vercel rewrite caching is disabled, so CSRF tokens and check results are never cached by the CDN. |
+| Cold-start wake page | Static Vercel page with strict CSP (`script-src 'self'`, `style-src 'self'`, `connect-src 'self'`, `form-action 'none'`), no forms, no inline code and no backend URL; it only polls same-origin `GET /healthz` and never resubmits a POST. |
 
 ---
 
